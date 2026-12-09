@@ -76,6 +76,7 @@
       <button class="nav-item" data-page="dashboard"><span data-ic="grid"></span>Dasbor</button>
       <button class="nav-item" data-page="content"><span data-ic="image"></span>Konten<span class="cnt hidden" id="navContentCnt"></span></button>
       <button class="nav-item" data-page="screens"><span data-ic="monitor"></span>Layar</button>
+      <button class="nav-item" data-page="cameras"><span data-ic="camera"></span>Kamera</button>
 
       <div class="nav-label">Antrian</div>
       <button class="nav-item" data-page="queue"><span data-ic="list"></span>Kategori &amp; meja</button>
@@ -161,6 +162,21 @@
             </table>
           </div>
           <p class="hint" style="margin-top:12px">Alamat <b>/</b> tanpa parameter menampilkan semua antrian dan hanya konten bersama.</p>
+        </section>
+
+        <!-- ===== KAMERA ===== -->
+        <section class="page" id="page-cameras">
+          <div class="page-head">
+            <div><h1>Kamera <small id="camerasSub"></small></h1><p>Sambungkan CCTV atau kamera, lalu tampilkan di layar sebagai jendela kecil di salah satu sudut (atur di halaman Layar).</p></div>
+            <button class="btn" id="addCamera"><span data-ic="plus"></span>Tambah kamera</button>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Kamera</th><th>Sumber</th><th>Dipakai layar</th><th>Status</th><th></th></tr></thead>
+              <tbody id="cameraRows"></tbody>
+            </table>
+          </div>
+          <p class="hint" style="margin-top:12px">Kamera hanya dapat ditonton publik bila aktif dan dipakai sebuah layar. URL dan password kamera tersimpan di server dan tidak dikirim ke layar. Gunakan akun kamera khusus baca-saja.</p>
         </section>
 
         <!-- ===== KATEGORI & MEJA ===== -->
@@ -321,7 +337,40 @@
         <div class="field"><label>Idle sebelum screensaver (menit)</label><input name="idleMinutes" type="number" min="1" max="120" placeholder="Ikut pengaturan umum"></div>
         <label class="switch"><span><div class="t">Tampilkan antrian di layar ini</div><div class="d">Matikan agar layar hanya menjadi papan informasi: tanpa nomor antrian dan suara, pengunjung bisa memilih informasi dengan menggerakkan kursor atau menyentuh layar.</div></span><input type="checkbox" name="showQueue" id="showQueue" checked><span class="track"></span></label>
         <div class="field" id="resumeField"><label>Lanjut otomatis setelah (detik tanpa gerakan)</label><input name="resumeSeconds" type="number" min="5" max="600" placeholder="20"><span class="hint">Selama pengunjung menggerakkan kursor atau menyentuh layar, durasi tayang dihentikan sementara. Bila diam selama ini, tayangan dilanjutkan.</span></div>
+        <div class="field"><label>Kamera di layar ini</label>
+          <select name="cameraId" id="screenCamera"></select>
+          <div class="row" style="gap:10px;margin-top:8px" id="screenCamOpts">
+            <select name="cameraPos" aria-label="Posisi jendela kamera"><option value="br">Kanan bawah</option><option value="bl">Kiri bawah</option><option value="tr">Kanan atas</option><option value="tl">Kiri atas</option></select>
+            <select name="cameraSize" aria-label="Ukuran jendela kamera"><option value="sm">Kecil</option><option value="md">Sedang</option><option value="lg">Besar</option></select>
+          </div>
+          <span class="hint">Jendela kecil tetap di salah satu sudut papan. Di ponsel tampil sebagai kotak di bawah konten.</span>
+        </div>
         <div class="field" id="screenCatsField"><label>Kategori yang ditampilkan <span class="muted" style="font-weight:400">(kosongkan semua = semua)</span></label><div class="checks" id="screenCats"></div></div>
+        <div class="dfoot"><button class="btn btn-ghost" type="button" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div>
+      </form>
+
+      <!-- Kamera -->
+      <form id="cameraForm" class="hidden">
+        <input type="hidden" name="id">
+        <div class="field"><label>Nama kamera</label><input name="name" maxlength="80" required placeholder="CCTV lobi"></div>
+        <div class="field"><label>Jenis sumber</label>
+          <select name="kind" id="camKind">
+            <option value="http">HTTP: MJPEG atau snapshot JPEG</option>
+            <option value="rtsp">RTSP (diubah ffmpeg di server)</option>
+            <option value="usb">USB di server (/dev/videoN)</option>
+            <option value="browser">USB di perangkat layar (browser)</option>
+          </select>
+        </div>
+        <div class="field" id="camUrlField"><label>URL kamera</label><input name="url" id="camUrl" maxlength="500" autocomplete="off" placeholder="http://192.168.1.20/video.mjpg"><span class="hint" id="camUrlHint"></span></div>
+        <div class="field hidden" id="camDeviceField"><label>Perangkat</label><input name="device" id="camDevice" maxlength="80" list="camDevices" autocomplete="off" placeholder="/dev/video0"><datalist id="camDevices"></datalist><span class="hint" id="camDeviceHint"></span></div>
+        <div class="field" id="camFpsField"><label>Frame per detik</label><input name="fps" type="number" min="1" max="15" value="5"><span class="hint">Untuk RTSP, USB, dan snapshot. Nilai kecil menghemat bandwidth dan CPU.</span></div>
+        <label class="switch"><span><div class="t">Aktif</div><div class="d">Kamera nonaktif tidak tampil di layar mana pun.</div></span><input type="checkbox" name="active" checked><span class="track"></span></label>
+        <div class="field hidden" id="camTestBox">
+          <label>Uji sambungan</label>
+          <div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" type="button" id="camTest"><span data-ic="play"></span>Uji dan lihat gambar</button><span class="muted" id="camTestMsg"></span></div>
+          <img id="camPreview" class="cam-prev hidden" alt="Pratinjau kamera">
+          <span class="hint">Simpan perubahan lebih dulu; pengujian memakai konfigurasi yang tersimpan.</span>
+        </div>
         <div class="dfoot"><button class="btn btn-ghost" type="button" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div>
       </form>
 

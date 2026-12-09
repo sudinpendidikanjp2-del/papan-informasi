@@ -13,7 +13,7 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
   const PER_PAGE = 8;
 
   const PAGES = {
-    dashboard: 'Dasbor', content: 'Konten', screens: 'Layar', queue: 'Kategori & meja',
+    dashboard: 'Dasbor', content: 'Konten', screens: 'Layar', cameras: 'Kamera', queue: 'Kategori & meja',
     users: 'Pegawai', report: 'Laporan', settings: 'Pengaturan',
   };
   const TYPE = { text: ['Teks', 'list'], image: ['Gambar', 'image'], video: ['Video', 'play'], pdf: ['PDF', 'file'], youtube: ['YouTube', 'youtube'] };
@@ -22,6 +22,7 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
   let summary = null;
   let contents = [];
   let screens = [];
+  let cameras = [];
   let categories = [];
   let counters = [];
   let users = [];
@@ -177,6 +178,7 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
   async function loadAll() {
     // Urutan penting: layar dan meja dipakai oleh form konten dan pegawai.
     await Promise.all([loadQueue(), loadSettings()]);
+    await loadCameras();
     await loadScreens();
     await Promise.all([loadContents(), loadUsers(), loadSummary()]);
   }
@@ -620,6 +622,11 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
     f.idleMinutes.value = s && s.idleMinutes ? s.idleMinutes : '';
     f.showQueue.checked = s ? !!s.showQueue : true;
     f.resumeSeconds.value = s && s.resumeSecondsRaw ? s.resumeSecondsRaw : '';
+    $('screenCamera').innerHTML = '<option value="">Tanpa kamera</option>' + cameras.map((c) => '<option value="' + c.id + '">' + esc(c.name) + (c.active ? '' : ' (nonaktif)') + '</option>').join('');
+    $('screenCamera').value = s && s.cameraId ? String(s.cameraId) : '';
+    f.cameraPos.value = (s && s.cameraPos) || 'br';
+    f.cameraSize.value = (s && s.cameraSize) || 'md';
+    $('screenCamOpts').classList.toggle('hidden', !$('screenCamera').value);
     syncScreenMode();
     checkboxes($('screenCats'), categories, s ? s.categoryIds : [], (k) => esc(k.name) + ' <span class="muted">(' + esc(k.prefix) + ')</span>');
     openDrawer('screenForm', s ? 'Ubah layar' : 'Tambah layar');
@@ -644,6 +651,7 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
     $('resumeField').classList.toggle('hidden', q);
   }
   $('showQueue').addEventListener('change', syncScreenMode);
+  $('screenCamera').addEventListener('change', () => $('screenCamOpts').classList.toggle('hidden', !$('screenCamera').value));
 
   $('screenForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -654,6 +662,8 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
       categoryIds: checkedIds($('screenCats')),
       showQueue: f.showQueue.checked,
       resumeSeconds: f.resumeSeconds.value === '' ? null : Number(f.resumeSeconds.value),
+      cameraId: f.cameraId.value === '' ? null : Number(f.cameraId.value),
+      cameraPos: f.cameraPos.value, cameraSize: f.cameraSize.value,
     };
     try {
       if (f.id.value) await call('/api/admin/screens/' + f.id.value, { method: 'PUT', body });
@@ -663,6 +673,113 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
       await loadScreens();
       loadContents();
     } catch { /* ditangani */ }
+  });
+
+
+  // ---------- Kamera ----------
+
+  const CAM_KIND = { http: 'HTTP', rtsp: 'RTSP', usb: 'USB (server)', browser: 'USB (browser layar)' };
+  const CAM_HINT = {
+    http: 'Alamat aliran MJPEG atau gambar snapshot JPEG. Login Basic dapat ditulis sebagai http://pengguna:sandi@alamat/…',
+    rtsp: 'Contoh: rtsp://pengguna:sandi@192.168.1.20:554/stream1. Server harus dapat menjangkau kamera dan ffmpeg terpasang.',
+  };
+
+  async function loadCameras() {
+    cameras = await call('/api/admin/cameras');
+    $('camerasSub').textContent = '(' + cameras.length + ')';
+    $('cameraRows').innerHTML = cameras.length
+      ? cameras.map((c) => {
+          const src = c.kind === 'usb' || c.kind === 'browser' ? (c.device || '<span class="muted">kamera bawaan</span>') : esc(c.url);
+          const used = c.screens.length ? c.screens.map((n) => '<span class="pill">' + esc(n) + '</span>').join('') : '<span class="muted">Belum dipakai</span>';
+          return '<tr><td><div class="who"><span class="avatar sq">' + I.svg('camera') + '</span><div><div class="n">' + esc(c.name) + '</div><div class="s">' + CAM_KIND[c.kind] + '</div></div></div></td>' +
+            '<td class="cam-src">' + src + '</td>' +
+            '<td><div class="pills">' + used + '</div></td>' +
+            '<td>' + (c.active ? '<span class="pill ok">Aktif</span>' : '<span class="pill off">Nonaktif</span>') + '</td>' +
+            '<td><div class="acts"><button class="btn btn-ghost btn-sm btn-icon" data-edit="' + c.id + '" aria-label="Ubah">' + I.svg('edit') + '</button>' +
+            '<button class="btn btn-danger btn-sm btn-icon" data-del="' + c.id + '" aria-label="Hapus">' + I.svg('trash') + '</button></div></td></tr>';
+        }).join('')
+      : '<tr><td colspan="5" class="empty">Belum ada kamera. Tambahkan CCTV (HTTP atau RTSP) atau kamera USB.</td></tr>';
+  }
+
+  function syncCamKind() {
+    const k = $('camKind').value;
+    const net = k === 'http' || k === 'rtsp';
+    $('camUrlField').classList.toggle('hidden', !net);
+    $('camDeviceField').classList.toggle('hidden', net);
+    $('camFpsField').classList.toggle('hidden', k === 'browser');
+    $('camUrlHint').textContent = CAM_HINT[k] || '';
+    $('camUrl').placeholder = k === 'rtsp' ? 'rtsp://192.168.1.20:554/stream1' : 'http://192.168.1.20/video.mjpg';
+    $('camUrl').required = net;
+    $('camDevice').required = k === 'usb';
+    $('camDevice').placeholder = k === 'usb' ? '/dev/video0' : 'Kosongkan = kamera bawaan';
+    $('camDeviceHint').textContent = k === 'usb'
+      ? 'Perangkat pada mesin server. Di Docker tambahkan --device /dev/video0 (lihat docs/PENERAPAN.md).'
+      : 'Opsional: sebagian nama kamera (mis. Logitech) bila perangkat layar punya beberapa kamera. Butuh HTTPS atau localhost dan izin kamera di browser layar.';
+  }
+  $('camKind').addEventListener('change', syncCamKind);
+
+  async function openCameraForm(c) {
+    const f = $('cameraForm').elements;
+    f.id.value = c ? c.id : '';
+    f.name.value = c ? c.name : '';
+    f.kind.value = c ? c.kind : 'http';
+    f.url.value = c ? c.url : '';
+    f.device.value = c ? c.device : '';
+    f.fps.value = c ? c.fps : 5;
+    f.active.checked = c ? c.active : true;
+    syncCamKind();
+    $('camTestBox').classList.toggle('hidden', !c);
+    $('camTestMsg').textContent = '';
+    $('camPreview').classList.add('hidden');
+    $('camPreview').removeAttribute('src');
+    openDrawer('cameraForm', c ? 'Ubah kamera' : 'Tambah kamera');
+    try {
+      const d = await call('/api/admin/cameras/devices');
+      $('camDevices').innerHTML = d.devices.map((x) => '<option value="' + esc(x) + '">').join('');
+      if (!c && !d.ffmpeg) $('camUrlHint').textContent += ' ffmpeg tidak terdeteksi di server: RTSP dan USB belum dapat dipakai.';
+    } catch { /* ditangani */ }
+  }
+  $('addCamera').addEventListener('click', () => openCameraForm(null));
+
+  $('cameraRows').addEventListener('click', async (e) => {
+    const ed = e.target.closest('[data-edit]');
+    const del = e.target.closest('[data-del]');
+    if (ed) openCameraForm(cameras.find((c) => String(c.id) === ed.dataset.edit));
+    if (del && confirm('Hapus kamera ini? Layar yang memakainya akan tampil tanpa kamera.')) {
+      await call('/api/admin/cameras/' + del.dataset.del, { method: 'DELETE' });
+      await loadCameras();
+      loadScreens();
+    }
+  });
+
+  $('cameraForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const body = { name: f.name.value, kind: f.kind.value, url: f.url.value, device: f.device.value, fps: Number(f.fps.value) || 5, active: f.active.checked };
+    try {
+      if (f.id.value) await call('/api/admin/cameras/' + f.id.value, { method: 'PUT', body });
+      else await call('/api/admin/cameras', { method: 'POST', body });
+      P.toast('Kamera disimpan');
+      closeDrawer();
+      await loadCameras();
+      loadScreens();
+    } catch { /* ditangani */ }
+  });
+
+  $('camTest').addEventListener('click', async () => {
+    const id = $('cameraForm').elements.id.value;
+    const kind = $('cameraForm').elements.kind.value;
+    if (!id) return;
+    if (kind === 'browser') { $('camTestMsg').textContent = 'Kamera ini diuji langsung di perangkat layar (butuh izin kamera di browser itu).'; return; }
+    $('camTest').disabled = true;
+    $('camTestMsg').textContent = 'Menyambung…';
+    try {
+      const r = await call('/api/admin/cameras/' + id + '/test', { method: 'POST' });
+      $('camTestMsg').textContent = r.ok ? 'Tersambung (' + Math.round(r.bytes / 1024) + ' KB per frame)' : 'Gagal: ' + r.error;
+      const img = $('camPreview');
+      if (r.ok) { img.src = '/api/admin/cameras/' + id + '/snapshot?t=' + Date.now(); img.classList.remove('hidden'); } else img.classList.add('hidden');
+    } catch { $('camTestMsg').textContent = 'Pengujian gagal'; }
+    $('camTest').disabled = false;
   });
 
   // ---------- Kategori & meja ----------

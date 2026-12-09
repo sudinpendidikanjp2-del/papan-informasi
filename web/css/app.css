@@ -391,3 +391,8 @@ button, .btn, a, select, label.switch, .tabs-u button { touch-action: manipulati
   .kpi { padding: 12px; }
   .topbar .right .btn .lbl { display: none; }
 }
+
+/* Kamera */
+.cam-prev { display: block; width: 100%; max-width: 420px; aspect-ratio: 16 / 9; object-fit: contain; background: #0c1b34; border-radius: 10px; border: 1px solid var(--line); margin-top: 10px; }
+.cam-src { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
+@media (max-width: 720px) { .cam-src { max-width: none; white-space: normal; word-break: break-all; } }

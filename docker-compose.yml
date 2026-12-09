@@ -23,6 +23,12 @@ services:
       - "127.0.0.1:${PAPAN_PORT:-3000}:3000"
     volumes:
       - papan-data:/data
+    # Kamera USB di server (jenis "USB di server" pada halaman Kamera): buka komentar dua baris di bawah
+    # dan sesuaikan perangkatnya. Grup "video" memberi akses baca ke /dev/video*.
+    # devices:
+    #   - /dev/video0:/dev/video0
+    # group_add:
+    #   - video
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s

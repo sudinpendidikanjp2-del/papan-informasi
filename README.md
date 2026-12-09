@@ -60,6 +60,21 @@ Setiap layar didaftarkan di halaman **Layar** dengan nama dan *slug* (mis. `lobi
 - Alamat `/` tanpa parameter menampilkan semua antrian dan **hanya** konten bersama.
 - Slug yang belum didaftarkan tetap menampilkan konten bersama, disertai peringatan di layar.
 
+## Kamera dan CCTV
+
+Admin > **Kamera** menambahkan sumber video, lalu **Layar** memilih kamera, sudut (kiri/kanan, atas/bawah), dan ukuran. Papan menampilkan **jendela kamera kecil yang tetap di sudut** itu (di ponsel menjadi kotak selebar konten di bawah panggung). Jenis sumber:
+
+| Jenis | Sumber | Catatan |
+|---|---|---|
+| **HTTP** | aliran MJPEG atau snapshot JPEG (`http://pengguna:sandi@alamat/video.mjpg`) | autentikasi Basic; snapshot diambil tiap 1/fps detik; `https://` bersertifikat self-signed butuh `CAMERA_TLS_INSECURE=1` |
+| **RTSP** | `rtsp://pengguna:sandi@alamat:554/stream1` | server menjalankan **ffmpeg** (TCP) dan mengubahnya menjadi JPEG; server harus bisa menjangkau kamera |
+| **USB di server** | `/dev/video0` | ditangkap ffmpeg (V4L2) pada mesin server; di Docker butuh `--device` (lihat docs/PENERAPAN.md) |
+| **USB di perangkat layar** | kamera yang terpasang di perangkat yang membuka papan | `getUserMedia` di browser layar: butuh **HTTPS atau localhost** dan izin kamera |
+
+Cara kerjanya: tiap kamera server punya **satu sambungan sumber yang dibagi** ke semua layar yang menontonnya (dihentikan 5 detik setelah penonton terakhir pergi) dan bila sumber putus akan menyambung ulang dengan jeda bertahap (2 sampai 30 detik) sambil papan menampilkan pesan. URL dan password **disimpan di server dan tidak pernah dikirim ke browser layar**; admin hanya melihat versi tersamar (`pengguna:***@…`). Aliran publik hanya tersedia untuk kamera **aktif yang dipakai suatu layar** (admin yang login bisa melihat pratinjau kamera apa pun lewat tombol *Uji*), dibatasi `CAMERA_MAX_VIEWERS` (30) penonton per kamera dan `CAMERA_STREAM_RATE` (60) sambungan per menit per alamat.
+
+Batas yang jujur: RTSP dan USB-server membutuhkan ffmpeg dan CPU (gambar dikecilkan ke tinggi maks 720 px, bawaan 5 fps); snapshot/MJPEG HTTP tidak butuh ffmpeg. Kredensial RTSP ikut di argumen proses ffmpeg (terlihat lewat `ps` oleh pengguna lain di mesin yang sama), jadi pakai akun kamera baca-saja. Autentikasi Digest, audio, PTZ, dan perekaman tidak didukung. Diuji otomatis dengan kamera MJPEG/snapshot palsu, ffmpeg (lavfi) dan kamera palsu Chromium; **RTSP dan USB sungguhan belum diuji** karena tidak ada kamera di lingkungan pengembangan.
+
 ## Login pegawai
 
 - Admin membuat akun di halaman **Pegawai** (username, password, peran) dan mencentang meja yang boleh dipakai pegawai itu.

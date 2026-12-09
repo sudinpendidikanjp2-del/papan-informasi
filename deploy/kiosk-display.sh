@@ -47,6 +47,9 @@ fix_profile() {
 
 EXTRA=()
 if [ "${KIOSK_INSECURE:-0}" = "1" ]; then EXTRA+=(--ignore-certificate-errors); fi
+# KIOSK_CAMERA=1: setujui otomatis izin kamera untuk layar yang memakai kamera USB di perangkat ini (jenis "USB di perangkat
+# layar"). Hanya aman pada profil kiosk khusus yang membuka papan sendiri; butuh http://localhost atau HTTPS.
+if [ "${KIOSK_CAMERA:-0}" = "1" ]; then EXTRA+=(--use-fake-ui-for-media-stream); fi
 
 trap 'kill 0' EXIT TERM INT
 

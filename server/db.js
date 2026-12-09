@@ -195,6 +195,27 @@ db.exec("UPDATE tickets SET status = 'serving' WHERE status = 'called'");
   if (!screenCols.includes('resume_seconds')) db.exec('ALTER TABLE screens ADD COLUMN resume_seconds INTEGER');
 }
 
+// Kamera/CCTV: sumber video untuk jendela kamera di papan. kind: http (MJPEG atau snapshot JPEG), rtsp (diubah ffmpeg),
+// usb (perangkat V4L2 di server, ffmpeg), browser (kamera USB pada perangkat yang membuka papan, lewat getUserMedia).
+// URL berkredensial disimpan di server dan disamarkan ke admin; browser layar tidak pernah menerimanya.
+db.exec(`
+CREATE TABLE IF NOT EXISTS cameras (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  name   TEXT NOT NULL,
+  kind   TEXT NOT NULL CHECK (kind IN ('http','rtsp','usb','browser')),
+  url    TEXT,
+  device TEXT,
+  fps    INTEGER NOT NULL DEFAULT 5,
+  active INTEGER NOT NULL DEFAULT 1
+);
+`);
+{
+  const cols = db.prepare('PRAGMA table_info(screens)').all().map((c) => c.name);
+  if (!cols.includes('camera_id')) db.exec('ALTER TABLE screens ADD COLUMN camera_id INTEGER REFERENCES cameras(id) ON DELETE SET NULL');
+  if (!cols.includes('camera_pos')) db.exec("ALTER TABLE screens ADD COLUMN camera_pos TEXT NOT NULL DEFAULT 'br'");
+  if (!cols.includes('camera_size')) db.exec("ALTER TABLE screens ADD COLUMN camera_size TEXT NOT NULL DEFAULT 'md'");
+}
+
 const ticketCols = db.prepare('PRAGMA table_info(tickets)').all().map((c) => c.name);
 if (!ticketCols.includes('served_user_id')) {
   db.exec('ALTER TABLE tickets ADD COLUMN served_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');

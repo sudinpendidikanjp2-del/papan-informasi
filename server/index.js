@@ -10,6 +10,7 @@ import * as svc from './service.js';
 import { HttpError, bus } from './service.js';
 import * as auth from './auth.js';
 import * as media from './media.js';
+import * as cameras from './camera.js';
 import * as notify from './notify.js';
 import { hit } from './ratelimit.js';
 import { checkUpload } from './upload-check.js';
@@ -233,6 +234,19 @@ async function api(req, res, url) {
     return send(res, 200, actions[action]());
   }
 
+  // Kamera: aliran JPEG berbagi (multipart) dan status. Publik hanya untuk kamera aktif yang dipakai suatu layar;
+  // admin yang login boleh menonton kamera apa pun (pratinjau).
+  const camMatch = p.match(/^\/api\/camera\/(\d+)\/(stream|status)$/);
+  if (m === 'GET' && camMatch) {
+    const id = Number(camMatch[1]);
+    const admin = (auth.getSession(sessionToken(req)) || {}).role === 'admin';
+    const ok = admin ? cameras.exists(id) : cameras.isPublic(id);
+    if (!ok) throw new HttpError(404, 'Kamera tidak ditemukan');
+    if (camMatch[2] === 'status') return send(res, 200, { state: cameras.status(id).state });
+    hit('camstream:' + clientIp(req), Number(process.env.CAMERA_STREAM_RATE || 60));
+    return streamCamera(req, res, id);
+  }
+
   // Admin
   if (p.startsWith('/api/admin/')) {
     const session = requireSession(req, 'admin');
@@ -240,6 +254,28 @@ async function api(req, res, url) {
   }
 
   throw new HttpError(404, 'Tidak ditemukan');
+}
+
+// Mengalirkan frame sebagai multipart/x-mixed-replace; <img> di semua browser utama menampilkannya langsung.
+function streamCamera(req, res, id) {
+  if (cameras.status(id).viewers >= cameras.MAX_VIEWERS) throw new HttpError(503, 'Terlalu banyak penonton untuk kamera ini');
+  res.writeHead(200, {
+    'content-type': 'multipart/x-mixed-replace; boundary=papanframe',
+    'cache-control': 'no-store, private',
+    'x-accel-buffering': 'no',
+    connection: 'close',
+  });
+  const sink = {
+    write(frame) {
+      if (res.writableLength > 2 * 1024 * 1024) return; // penonton lambat: lewati frame, jangan menumpuk memori
+      res.write('--papanframe\r\ncontent-type: image/jpeg\r\ncontent-length: ' + frame.length + '\r\n\r\n');
+      res.write(frame);
+      res.write('\r\n');
+    },
+    end() { res.end(); },
+  };
+  const unsub = cameras.subscribe(id, sink);
+  res.on('close', unsub);
 }
 
 async function adminApi(req, res, url, session) {
@@ -303,6 +339,22 @@ async function adminApi(req, res, url, session) {
   const scrId = idOf(/^\/api\/admin\/screens\/(\d+)$/);
   if (scrId && m === 'PUT') return send(res, 200, svc.saveScreen(scrId, await readJson(req)));
   if (scrId && m === 'DELETE') return send(res, 200, svc.deleteScreen(scrId));
+
+  if (m === 'GET' && p === '/api/admin/cameras') return send(res, 200, cameras.list());
+  if (m === 'POST' && p === '/api/admin/cameras') return send(res, 201, cameras.save(null, await readJson(req)));
+  if (m === 'GET' && p === '/api/admin/cameras/devices') return send(res, 200, { devices: cameras.devices(), ffmpeg: media.ffmpegAvailable });
+  const camId = idOf(/^\/api\/admin\/cameras\/(\d+)$/);
+  if (camId && m === 'PUT') return send(res, 200, cameras.save(camId, await readJson(req)));
+  if (camId && m === 'DELETE') return send(res, 200, cameras.remove(camId));
+  const camTest = p.match(/^\/api\/admin\/cameras\/(\d+)\/(test|snapshot)$/);
+  if (camTest && m === (camTest[2] === 'test' ? 'POST' : 'GET')) {
+    if (!cameras.exists(Number(camTest[1]))) throw new HttpError(404, 'Kamera tidak ditemukan');
+    const r = await cameras.probe(Number(camTest[1]));
+    if (camTest[2] === 'test') return send(res, 200, { ok: r.ok, bytes: r.bytes || 0, error: r.error || '' });
+    if (!r.ok) throw new HttpError(502, r.error);
+    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' });
+    return res.end(r.frame);
+  }
 
   if (m === 'GET' && p === '/api/admin/users') return send(res, 200, auth.listUsers());
   if (m === 'POST' && p === '/api/admin/users') {
@@ -511,7 +563,7 @@ function setSecurityHeaders(req, res, pathname) {
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('x-frame-options', 'SAMEORIGIN');
   res.setHeader('referrer-policy', 'no-referrer');
-  res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  res.setHeader('permissions-policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()');
   if (isHttps(req)) res.setHeader('strict-transport-security', 'max-age=15552000');
   if (pathname.startsWith('/uploads/')) {
     if (pathname.toLowerCase().endsWith('.svg')) {
@@ -715,6 +767,7 @@ async function shutdown(signal) {
   }
   setTimeout(() => server.closeAllConnections(), 3000).unref();
 
+  cameras.shutdown();
   await Promise.all([closed, media.shutdown()]);
   for (const f of activeUploads) {
     try { fs.unlinkSync(f); } catch { /* sudah terhapus */ }

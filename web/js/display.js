@@ -709,6 +709,109 @@ import { loadYouTubeApi } from './youtube.js';
     }
     applyIdentity();
     applyMode();
+    applyCamera();
+  }
+
+  // ---------- Jendela kamera ----------
+  // Kamera server (HTTP/RTSP/USB di server) tiba sebagai aliran MJPEG lewat <img>; kamera browser memakai getUserMedia.
+  // URL dan kredensial kamera tidak pernah sampai ke sini.
+  let camKey = '';
+  let camGen = 0;
+  let camTimers = [];
+  let camStream = null;
+
+  function stopCamera() {
+    camGen += 1;
+    camTimers.forEach(clearTimeout);
+    camTimers = [];
+    if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
+    $('camframe').innerHTML = '';
+  }
+
+  function camMessage(text) {
+    const off = $('camoff');
+    off.textContent = text || '';
+    off.classList.toggle('hidden', !text);
+  }
+
+  function applyCamera() {
+    const c = screenCfg && screenCfg.camera;
+    const key = c ? JSON.stringify(c) : '';
+    if (key === camKey) return;
+    camKey = key;
+    stopCamera();
+    const w = $('camwin');
+    if (!c) { w.classList.add('hidden'); return; }
+    w.dataset.pos = c.pos;
+    w.dataset.size = c.size;
+    $('camlbl').textContent = c.name;
+    w.classList.remove('hidden');
+    camMessage('Menghubungkan ke kamera…');
+    if (c.kind === 'browser') startBrowserCamera(c, camGen);
+    else startServerCamera(c, camGen);
+  }
+
+  function startServerCamera(c, gen) {
+    const open = () => {
+      if (gen !== camGen) return;
+      const img = new Image();
+      img.alt = '';
+      img.addEventListener('load', () => { if (gen === camGen) camMessage(''); });
+      img.addEventListener('error', () => {
+        if (gen !== camGen) return;
+        camMessage('Kamera tidak dapat dimuat. Mencoba lagi…');
+        camTimers.push(setTimeout(open, 5000));
+      });
+      img.src = '/api/camera/' + c.id + '/stream?t=' + Date.now();
+      $('camframe').replaceChildren(img);
+    };
+    open();
+    // Status sumber: pesan "menghubungkan" bila kamera sedang putus walau sambungan ke server masih terbuka.
+    const poll = async () => {
+      if (gen !== camGen) return;
+      try {
+        const s = await P.api('/api/camera/' + c.id + '/status');
+        if (gen === camGen) {
+          if (s.state === 'live') camMessage('');
+          else if (s.state === 'error') camMessage('Kamera tidak tersambung. Mencoba lagi…');
+        }
+      } catch { /* layar akan menyegarkan konfigurasi sendiri */ }
+      camTimers.push(setTimeout(poll, 8000));
+    };
+    camTimers.push(setTimeout(poll, 4000));
+  }
+
+  async function startBrowserCamera(c, gen) {
+    const retry = (msg) => { camMessage(msg); camTimers.push(setTimeout(() => startBrowserCamera(c, gen), 10000)); };
+    if (gen !== camGen) return;
+    const md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) return camMessage('Kamera browser butuh HTTPS atau localhost.');
+    try {
+      const video = { width: { ideal: 1280 }, height: { ideal: 720 } };
+      if (c.device) {
+        // Nama kamera baru terbaca setelah izin diberikan: buka sebentar, cari yang cocok, lalu buka yang dipilih.
+        const probe = await md.getUserMedia({ video: true, audio: false });
+        probe.getTracks().forEach((t) => t.stop());
+        const hit = (await md.enumerateDevices()).find((d) => d.kind === 'videoinput' && d.label.toLowerCase().includes(c.device.toLowerCase()));
+        if (hit) video.deviceId = { exact: hit.deviceId };
+      }
+      const stream = await md.getUserMedia({ video, audio: false });
+      if (gen !== camGen) { stream.getTracks().forEach((t) => t.stop()); return; }
+      camStream = stream;
+      stream.getVideoTracks()[0].addEventListener('ended', () => { if (gen === camGen) { camStream = null; retry('Kamera terputus. Mencoba lagi…'); } });
+      const v = document.createElement('video');
+      v.muted = true;
+      v.autoplay = true;
+      v.playsInline = true;
+      v.srcObject = stream;
+      $('camframe').replaceChildren(v);
+      v.play().catch(() => {});
+      camMessage('');
+    } catch (e) {
+      if (gen !== camGen) return;
+      const name = e && e.name;
+      retry(name === 'NotAllowedError' ? 'Izin kamera ditolak di browser ini.' : name === 'NotFoundError' || name === 'OverconstrainedError' ? 'Kamera tidak ditemukan di perangkat ini.' : 'Kamera tidak dapat dibuka. Mencoba lagi…');
+    }
   }
 
   // Mode layar: tampil antrian atau hanya papan informasi. Perubahan mode saat berjalan memuat ulang halaman
