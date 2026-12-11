@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
-import { db } from './db.js';
+import { db, tx } from './db.js';
 import { HttpError, bus } from './service.js';
 
 export const KINDS = ['http', 'rtsp', 'usb', 'browser'];
@@ -74,14 +74,30 @@ export function normalizeInput(b, existing = null) {
   } else {
     device = String(b.device || '').trim().slice(0, 80) || null; // petunjuk nama kamera (opsional)
   }
-  return { name, kind, url, device, fps, active: b.active === false || b.active === 0 ? 0 : 1 };
+  const screenIds = [...new Set((Array.isArray(b.screenIds) ? b.screenIds : []).map(Number).filter(Number.isInteger))];
+  return { name, kind, url, device, fps, active: b.active === false || b.active === 0 ? 0 : 1, screenIds };
 }
 
 const row = (id) => db.prepare('SELECT * FROM cameras WHERE id = ?').get(id);
 
+// Tanpa layar terpilih = tampil di semua layar (sama seperti konten).
 function present(c) {
+  const screens = db.prepare('SELECT s.id, s.name FROM camera_screens cs JOIN screens s ON s.id = cs.screen_id WHERE cs.camera_id = ? ORDER BY s.name').all(c.id);
   return { id: c.id, name: c.name, kind: c.kind, url: maskUrl(c.url), device: c.device || '', fps: c.fps, active: !!c.active,
-    screens: db.prepare('SELECT name FROM screens WHERE camera_id = ? ORDER BY name').all(c.id).map((s) => s.name) };
+    screenIds: screens.map((s) => s.id), screens: screens.map((s) => s.name) };
+}
+
+// Kamera yang tampil di sebuah layar: aktif, dan (tanpa batasan layar, atau layar ini dipilih). Slug kosong atau tidak
+// dikenal berarti hanya kamera tanpa batasan layar, seperti konten bersama di alamat /.
+export function visibleFor(slug) {
+  const screen = slug ? db.prepare('SELECT id FROM screens WHERE slug = ?').get(slug) : null;
+  return db.prepare(
+    `SELECT c.id, c.name, c.kind, c.device FROM cameras c
+      WHERE c.active = 1
+        AND (NOT EXISTS (SELECT 1 FROM camera_screens x WHERE x.camera_id = c.id)
+             OR EXISTS (SELECT 1 FROM camera_screens x WHERE x.camera_id = c.id AND x.screen_id = ?))
+      ORDER BY c.name COLLATE NOCASE, c.id`
+  ).all(screen ? screen.id : -1).map((c) => ({ id: c.id, name: c.name, kind: c.kind, device: c.kind === 'browser' ? c.device || '' : '' }));
 }
 
 export function list() {
@@ -92,13 +108,19 @@ export function save(id, b) {
   const existing = id ? row(id) : null;
   if (id && !existing) throw new HttpError(404, 'Kamera tidak ditemukan');
   const v = normalizeInput(b, existing);
+  for (const sid of v.screenIds) if (!db.prepare('SELECT 1 FROM screens WHERE id = ?').get(sid)) throw new HttpError(400, 'Layar tidak ditemukan');
   let rid = id;
-  if (id) {
-    db.prepare('UPDATE cameras SET name = ?, kind = ?, url = ?, device = ?, fps = ?, active = ? WHERE id = ?').run(v.name, v.kind, v.url, v.device, v.fps, v.active, id);
-    invalidate(id); // sumber lama dihentikan; penonton menyambung ulang ke konfigurasi baru
-  } else {
-    rid = Number(db.prepare('INSERT INTO cameras (name, kind, url, device, fps, active) VALUES (?, ?, ?, ?, ?, ?)').run(v.name, v.kind, v.url, v.device, v.fps, v.active).lastInsertRowid);
-  }
+  tx(() => {
+    if (id) {
+      db.prepare('UPDATE cameras SET name = ?, kind = ?, url = ?, device = ?, fps = ?, active = ? WHERE id = ?').run(v.name, v.kind, v.url, v.device, v.fps, v.active, id);
+    } else {
+      rid = Number(db.prepare('INSERT INTO cameras (name, kind, url, device, fps, active) VALUES (?, ?, ?, ?, ?, ?)').run(v.name, v.kind, v.url, v.device, v.fps, v.active).lastInsertRowid);
+    }
+    db.prepare('DELETE FROM camera_screens WHERE camera_id = ?').run(rid);
+    const ins = db.prepare('INSERT OR IGNORE INTO camera_screens (camera_id, screen_id) SELECT ?, id FROM screens WHERE id = ?');
+    for (const sid of v.screenIds) ins.run(rid, sid);
+  });
+  if (id) invalidate(id); // sumber lama dihentikan; penonton menyambung ulang ke konfigurasi baru
   bus.emit('screens');
   return { ok: true, id: rid };
 }
@@ -119,10 +141,10 @@ export function devices() {
   }
 }
 
-// Kamera hanya boleh ditonton publik bila aktif dan dipakai oleh setidaknya satu layar; kamera uji tidak terbuka.
+// Aliran publik hanya untuk kamera aktif (sama seperti konten yang nonaktif tidak tampil); kamera browser tidak punya aliran server.
 export function isPublic(id) {
   const c = row(id);
-  return !!c && !!c.active && c.kind !== 'browser' && !!db.prepare('SELECT 1 FROM screens WHERE camera_id = ?').get(id);
+  return !!c && !!c.active && c.kind !== 'browser';
 }
 
 export const exists = (id) => !!row(id);

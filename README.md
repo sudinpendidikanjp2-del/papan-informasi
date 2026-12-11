@@ -62,7 +62,9 @@ Setiap layar didaftarkan di halaman **Layar** dengan nama dan *slug* (mis. `lobi
 
 ## Kamera dan CCTV
 
-Admin > **Kamera** menambahkan sumber video, lalu **Layar** memilih kamera, sudut (kiri/kanan, atas/bawah), dan ukuran. Papan menampilkan **jendela kamera kecil yang tetap di sudut** itu (di ponsel menjadi kotak selebar konten di bawah panggung). Jenis sumber:
+Admin > **Kamera** menambahkan sumber video dan menentukan **layar mana yang menampilkannya**, sama seperti konten: centang layar tertentu, atau **kosongkan semua = tampil di semua layar** (pada `/` tanpa slug hanya kamera tanpa batasan). Kamera nonaktif tidak tampil di mana pun. Admin > **Layar** hanya mengatur sudut (kiri/kanan, atas/bawah) dan ukuran jendela kamera di layar itu.
+
+Papan menampilkan **satu jendela kamera di sudut** berisi **grid** semua kamera yang boleh tampil (2 kolom, 2 baris terlihat; bila lebih banyak, **geser** dengan sentuhan, roda mouse, atau seret mouse; di layar TV tanpa interaksi grid berganti halaman sendiri tiap ±9 detik). Tombol **Semua** di header jendela membuka **layar penuh semua kamera**; tombol di pojok tiap petak membuka **layar penuh satu kamera** (dengan tombol sebelumnya/berikutnya dan kembali ke semua; Esc atau × menutup, dan tertutup sendiri setelah 5 menit tanpa interaksi). Selama layar penuh terbuka, screensaver tidak menutupinya. Di ponsel jendela menjadi kotak selebar konten di bawah panggung. Jenis sumber:
 
 | Jenis | Sumber | Catatan |
 |---|---|---|
@@ -71,7 +73,9 @@ Admin > **Kamera** menambahkan sumber video, lalu **Layar** memilih kamera, sudu
 | **USB di server** | `/dev/video0` | ditangkap ffmpeg (V4L2) pada mesin server; di Docker butuh `--device` (lihat docs/PENERAPAN.md) |
 | **USB di perangkat layar** | kamera yang terpasang di perangkat yang membuka papan | `getUserMedia` di browser layar: butuh **HTTPS atau localhost** dan izin kamera |
 
-Cara kerjanya: tiap kamera server punya **satu sambungan sumber yang dibagi** ke semua layar yang menontonnya (dihentikan 5 detik setelah penonton terakhir pergi) dan bila sumber putus akan menyambung ulang dengan jeda bertahap (2 sampai 30 detik) sambil papan menampilkan pesan. URL dan password **disimpan di server dan tidak pernah dikirim ke browser layar**; admin hanya melihat versi tersamar (`pengguna:***@…`). Aliran publik hanya tersedia untuk kamera **aktif yang dipakai suatu layar** (admin yang login bisa melihat pratinjau kamera apa pun lewat tombol *Uji*), dibatasi `CAMERA_MAX_VIEWERS` (30) penonton per kamera dan `CAMERA_STREAM_RATE` (60) sambungan per menit per alamat.
+Cara kerjanya: tiap kamera server punya **satu sambungan sumber yang dibagi** ke semua layar yang menontonnya (dihentikan 5 detik setelah penonton terakhir pergi) dan bila sumber putus akan menyambung ulang dengan jeda bertahap (2 sampai 30 detik) sambil papan menampilkan pesan. URL dan password **disimpan di server dan tidak pernah dikirim ke browser layar**; admin hanya melihat versi tersamar (`pengguna:***@…`). Aliran publik hanya tersedia untuk kamera **aktif** (admin yang login bisa melihat pratinjau kamera apa pun lewat tombol *Uji*), dibatasi `CAMERA_MAX_VIEWERS` (30) penonton per kamera dan `CAMERA_STREAM_RATE` (60) sambungan per menit per alamat.
+
+Browser hanya mengizinkan sekitar 6 sambungan sekaligus ke satu alamat, jadi grid dengan banyak kamera memakai **gambar terbaru yang diambil berkala** (±1 gambar per detik per petak, `GET /api/camera/<id>/frame`, batas `CAMERA_FRAME_RATE` 1800 per menit per alamat) dan hanya untuk petak yang sedang terlihat, sedangkan layar penuh satu kamera dan jendela berisi satu kamera memakai **aliran MJPEG** yang mulus. Kamera "USB di perangkat layar" dibuka sekali dan dipakai bersama oleh semua petaknya.
 
 Batas yang jujur: RTSP dan USB-server membutuhkan ffmpeg dan CPU (gambar dikecilkan ke tinggi maks 720 px, bawaan 5 fps); snapshot/MJPEG HTTP tidak butuh ffmpeg. Kredensial RTSP ikut di argumen proses ffmpeg (terlihat lewat `ps` oleh pengguna lain di mesin yang sama), jadi pakai akun kamera baca-saja. Autentikasi Digest, audio, PTZ, dan perekaman tidak didukung. Diuji otomatis dengan kamera MJPEG/snapshot palsu, ffmpeg (lavfi) dan kamera palsu Chromium; **RTSP dan USB sungguhan belum diuji** karena tidak ada kamera di lingkungan pengembangan.
 

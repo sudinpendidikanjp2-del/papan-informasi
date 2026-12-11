@@ -391,26 +391,20 @@ function categoryFilter(slug) {
   return ids.length ? ids : null;
 }
 
-// Jendela kamera layar: hanya data tampilan. URL dan kredensial kamera tidak pernah dikirim ke layar.
+// Jendela kamera layar: hanya posisi dan ukuran. Daftar kamera yang tampil (visibilitas seperti konten) ada di camera.js.
 const CAMERA_POS = ['tl', 'tr', 'bl', 'br'];
 const CAMERA_SIZE = ['sm', 'md', 'lg'];
-function screenCamera(s) {
-  if (!s.camera_id) return null;
-  const c = db.prepare('SELECT id, name, kind, device, active FROM cameras WHERE id = ?').get(s.camera_id);
-  if (!c || !c.active) return null;
-  return { id: c.id, name: c.name, kind: c.kind, device: c.kind === 'browser' ? c.device || '' : '', pos: s.camera_pos, size: s.camera_size };
-}
 
 export function screenConfig(slug) {
   const s = screenRow(slug);
-  return { slug: s.slug, name: s.name, idleMinutes: s.idle_minutes, categoryIds: screenCategoryIds(s.id), ...screenMode(s), camera: screenCamera(s) };
+  return { slug: s.slug, name: s.name, idleMinutes: s.idle_minutes, categoryIds: screenCategoryIds(s.id), ...screenMode(s), cameraPos: s.camera_pos, cameraSize: s.camera_size };
 }
 
 export function listScreens() {
   return db
     .prepare('SELECT * FROM screens ORDER BY name')
     .all()
-    .map((s) => ({ id: s.id, slug: s.slug, name: s.name, idleMinutes: s.idle_minutes, categoryIds: screenCategoryIds(s.id), ...screenMode(s), resumeSecondsRaw: s.resume_seconds, cameraId: s.camera_id, cameraPos: s.camera_pos, cameraSize: s.camera_size }));
+    .map((s) => ({ id: s.id, slug: s.slug, name: s.name, idleMinutes: s.idle_minutes, categoryIds: screenCategoryIds(s.id), ...screenMode(s), resumeSecondsRaw: s.resume_seconds, cameraPos: s.camera_pos, cameraSize: s.camera_size }));
 }
 
 export function saveScreen(id, b) {
@@ -421,8 +415,6 @@ export function saveScreen(id, b) {
   const idle = b.idleMinutes === '' || b.idleMinutes == null ? null : Math.max(1, Math.min(120, parseInt(b.idleMinutes, 10) || 3));
   const showQueue = b.showQueue === false || b.showQueue === 0 || b.showQueue === '0' ? 0 : 1;
   const resume = b.resumeSeconds === '' || b.resumeSeconds == null ? null : Math.max(5, Math.min(600, parseInt(b.resumeSeconds, 10) || DEFAULT_RESUME_SECONDS));
-  const cameraId = b.cameraId === '' || b.cameraId == null ? null : Number(b.cameraId);
-  if (cameraId !== null && !db.prepare('SELECT 1 FROM cameras WHERE id = ?').get(cameraId)) throw new HttpError(400, 'Kamera tidak ditemukan');
   const cameraPos = CAMERA_POS.includes(b.cameraPos) ? b.cameraPos : 'br';
   const cameraSize = CAMERA_SIZE.includes(b.cameraSize) ? b.cameraSize : 'md';
   const catIds = [...new Set((Array.isArray(b.categoryIds) ? b.categoryIds : []).map(Number).filter(Number.isInteger))];
@@ -430,10 +422,10 @@ export function saveScreen(id, b) {
     tx(() => {
       let sid = id;
       if (id) {
-        const r = db.prepare('UPDATE screens SET slug = ?, name = ?, idle_minutes = ?, show_queue = ?, resume_seconds = ?, camera_id = ?, camera_pos = ?, camera_size = ? WHERE id = ?').run(slug, name, idle, showQueue, resume, cameraId, cameraPos, cameraSize, id);
+        const r = db.prepare('UPDATE screens SET slug = ?, name = ?, idle_minutes = ?, show_queue = ?, resume_seconds = ?, camera_pos = ?, camera_size = ? WHERE id = ?').run(slug, name, idle, showQueue, resume, cameraPos, cameraSize, id);
         if (!r.changes) throw new HttpError(404, 'Layar tidak ditemukan');
       } else {
-        sid = Number(db.prepare('INSERT INTO screens (slug, name, idle_minutes, show_queue, resume_seconds, camera_id, camera_pos, camera_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(slug, name, idle, showQueue, resume, cameraId, cameraPos, cameraSize).lastInsertRowid);
+        sid = Number(db.prepare('INSERT INTO screens (slug, name, idle_minutes, show_queue, resume_seconds, camera_pos, camera_size) VALUES (?, ?, ?, ?, ?, ?, ?)').run(slug, name, idle, showQueue, resume, cameraPos, cameraSize).lastInsertRowid);
       }
       db.prepare('DELETE FROM screen_categories WHERE screen_id = ?').run(sid);
       const ins = db.prepare('INSERT OR IGNORE INTO screen_categories (screen_id, category_id) VALUES (?, ?)');

@@ -215,6 +215,19 @@ CREATE TABLE IF NOT EXISTS cameras (
   if (!cols.includes('camera_pos')) db.exec("ALTER TABLE screens ADD COLUMN camera_pos TEXT NOT NULL DEFAULT 'br'");
   if (!cols.includes('camera_size')) db.exec("ALTER TABLE screens ADD COLUMN camera_size TEXT NOT NULL DEFAULT 'md'");
 }
+// Visibilitas kamera mengikuti konten: aktif/nonaktif dan daftar layar. Tanpa baris = tampil di semua layar.
+db.exec(`
+CREATE TABLE IF NOT EXISTS camera_screens (
+  camera_id INTEGER NOT NULL REFERENCES cameras(id) ON DELETE CASCADE,
+  screen_id INTEGER NOT NULL REFERENCES screens(id) ON DELETE CASCADE,
+  PRIMARY KEY (camera_id, screen_id)
+);
+`);
+// Satu kamera per layar (screens.camera_id, versi sebelumnya) menjadi baris camera_screens.
+if (db.prepare('SELECT 1 FROM screens WHERE camera_id IS NOT NULL').get()) {
+  db.exec('INSERT OR IGNORE INTO camera_screens (camera_id, screen_id) SELECT camera_id, id FROM screens WHERE camera_id IS NOT NULL');
+  db.exec('UPDATE screens SET camera_id = NULL');
+}
 
 const ticketCols = db.prepare('PRAGMA table_info(tickets)').all().map((c) => c.name);
 if (!ticketCols.includes('served_user_id')) {

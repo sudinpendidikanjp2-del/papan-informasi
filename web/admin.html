@@ -172,7 +172,7 @@
           </div>
           <div class="tbl-wrap">
             <table>
-              <thead><tr><th>Kamera</th><th>Sumber</th><th>Dipakai layar</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th>Kamera</th><th>Sumber</th><th>Tampil di layar</th><th>Status</th><th></th></tr></thead>
               <tbody id="cameraRows"></tbody>
             </table>
           </div>
@@ -337,13 +337,12 @@
         <div class="field"><label>Idle sebelum screensaver (menit)</label><input name="idleMinutes" type="number" min="1" max="120" placeholder="Ikut pengaturan umum"></div>
         <label class="switch"><span><div class="t">Tampilkan antrian di layar ini</div><div class="d">Matikan agar layar hanya menjadi papan informasi: tanpa nomor antrian dan suara, pengunjung bisa memilih informasi dengan menggerakkan kursor atau menyentuh layar.</div></span><input type="checkbox" name="showQueue" id="showQueue" checked><span class="track"></span></label>
         <div class="field" id="resumeField"><label>Lanjut otomatis setelah (detik tanpa gerakan)</label><input name="resumeSeconds" type="number" min="5" max="600" placeholder="20"><span class="hint">Selama pengunjung menggerakkan kursor atau menyentuh layar, durasi tayang dihentikan sementara. Bila diam selama ini, tayangan dilanjutkan.</span></div>
-        <div class="field"><label>Kamera di layar ini</label>
-          <select name="cameraId" id="screenCamera"></select>
-          <div class="row" style="gap:10px;margin-top:8px" id="screenCamOpts">
+        <div class="field"><label>Jendela kamera di layar ini</label>
+          <div class="row" style="gap:10px">
             <select name="cameraPos" aria-label="Posisi jendela kamera"><option value="br">Kanan bawah</option><option value="bl">Kiri bawah</option><option value="tr">Kanan atas</option><option value="tl">Kiri atas</option></select>
             <select name="cameraSize" aria-label="Ukuran jendela kamera"><option value="sm">Kecil</option><option value="md">Sedang</option><option value="lg">Besar</option></select>
           </div>
-          <span class="hint">Jendela kecil tetap di salah satu sudut papan. Di ponsel tampil sebagai kotak di bawah konten.</span>
+          <span class="hint">Kamera yang tampil di layar ini diatur di halaman Kamera (kolom "Tampil di layar"). Bila banyak, jendela menjadi grid yang dapat digeser. Di ponsel tampil sebagai kotak di bawah konten.</span>
         </div>
         <div class="field" id="screenCatsField"><label>Kategori yang ditampilkan <span class="muted" style="font-weight:400">(kosongkan semua = semua)</span></label><div class="checks" id="screenCats"></div></div>
         <div class="dfoot"><button class="btn btn-ghost" type="button" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div>
@@ -364,6 +363,7 @@
         <div class="field" id="camUrlField"><label>URL kamera</label><input name="url" id="camUrl" maxlength="500" autocomplete="off" placeholder="http://192.168.1.20/video.mjpg"><span class="hint" id="camUrlHint"></span></div>
         <div class="field hidden" id="camDeviceField"><label>Perangkat</label><input name="device" id="camDevice" maxlength="80" list="camDevices" autocomplete="off" placeholder="/dev/video0"><datalist id="camDevices"></datalist><span class="hint" id="camDeviceHint"></span></div>
         <div class="field" id="camFpsField"><label>Frame per detik</label><input name="fps" type="number" min="1" max="15" value="5"><span class="hint">Untuk RTSP, USB, dan snapshot. Nilai kecil menghemat bandwidth dan CPU.</span></div>
+        <div class="field"><label>Tampil di layar <span class="muted" style="font-weight:400">(kosongkan semua = semua layar)</span></label><div class="checks" id="cameraScreens"></div></div>
         <label class="switch"><span><div class="t">Aktif</div><div class="d">Kamera nonaktif tidak tampil di layar mana pun.</div></span><input type="checkbox" name="active" checked><span class="track"></span></label>
         <div class="field hidden" id="camTestBox">
           <label>Uji sambungan</label>

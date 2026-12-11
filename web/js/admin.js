@@ -622,11 +622,8 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
     f.idleMinutes.value = s && s.idleMinutes ? s.idleMinutes : '';
     f.showQueue.checked = s ? !!s.showQueue : true;
     f.resumeSeconds.value = s && s.resumeSecondsRaw ? s.resumeSecondsRaw : '';
-    $('screenCamera').innerHTML = '<option value="">Tanpa kamera</option>' + cameras.map((c) => '<option value="' + c.id + '">' + esc(c.name) + (c.active ? '' : ' (nonaktif)') + '</option>').join('');
-    $('screenCamera').value = s && s.cameraId ? String(s.cameraId) : '';
     f.cameraPos.value = (s && s.cameraPos) || 'br';
     f.cameraSize.value = (s && s.cameraSize) || 'md';
-    $('screenCamOpts').classList.toggle('hidden', !$('screenCamera').value);
     syncScreenMode();
     checkboxes($('screenCats'), categories, s ? s.categoryIds : [], (k) => esc(k.name) + ' <span class="muted">(' + esc(k.prefix) + ')</span>');
     openDrawer('screenForm', s ? 'Ubah layar' : 'Tambah layar');
@@ -651,7 +648,6 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
     $('resumeField').classList.toggle('hidden', q);
   }
   $('showQueue').addEventListener('change', syncScreenMode);
-  $('screenCamera').addEventListener('change', () => $('screenCamOpts').classList.toggle('hidden', !$('screenCamera').value));
 
   $('screenForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -662,7 +658,6 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
       categoryIds: checkedIds($('screenCats')),
       showQueue: f.showQueue.checked,
       resumeSeconds: f.resumeSeconds.value === '' ? null : Number(f.resumeSeconds.value),
-      cameraId: f.cameraId.value === '' ? null : Number(f.cameraId.value),
       cameraPos: f.cameraPos.value, cameraSize: f.cameraSize.value,
     };
     try {
@@ -690,7 +685,7 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
     $('cameraRows').innerHTML = cameras.length
       ? cameras.map((c) => {
           const src = c.kind === 'usb' || c.kind === 'browser' ? (c.device || '<span class="muted">kamera bawaan</span>') : esc(c.url);
-          const used = c.screens.length ? c.screens.map((n) => '<span class="pill">' + esc(n) + '</span>').join('') : '<span class="muted">Belum dipakai</span>';
+          const used = c.screens.length ? c.screens.map((n) => '<span class="pill">' + esc(n) + '</span>').join('') : '<span class="muted">Semua layar</span>';
           return '<tr><td><div class="who"><span class="avatar sq">' + I.svg('camera') + '</span><div><div class="n">' + esc(c.name) + '</div><div class="s">' + CAM_KIND[c.kind] + '</div></div></div></td>' +
             '<td class="cam-src">' + src + '</td>' +
             '<td><div class="pills">' + used + '</div></td>' +
@@ -727,6 +722,7 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
     f.device.value = c ? c.device : '';
     f.fps.value = c ? c.fps : 5;
     f.active.checked = c ? c.active : true;
+    checkboxes($('cameraScreens'), screens, c ? c.screenIds : [], (x) => esc(x.name));
     syncCamKind();
     $('camTestBox').classList.toggle('hidden', !c);
     $('camTestMsg').textContent = '';
@@ -745,7 +741,7 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
     const ed = e.target.closest('[data-edit]');
     const del = e.target.closest('[data-del]');
     if (ed) openCameraForm(cameras.find((c) => String(c.id) === ed.dataset.edit));
-    if (del && confirm('Hapus kamera ini? Layar yang memakainya akan tampil tanpa kamera.')) {
+    if (del && confirm('Hapus kamera ini? Kamera hilang dari semua layar.')) {
       await call('/api/admin/cameras/' + del.dataset.del, { method: 'DELETE' });
       await loadCameras();
       loadScreens();
@@ -755,7 +751,7 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
   $('cameraForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target.elements;
-    const body = { name: f.name.value, kind: f.kind.value, url: f.url.value, device: f.device.value, fps: Number(f.fps.value) || 5, active: f.active.checked };
+    const body = { name: f.name.value, kind: f.kind.value, url: f.url.value, device: f.device.value, fps: Number(f.fps.value) || 5, active: f.active.checked, screenIds: checkedIds($('cameraScreens')) };
     try {
       if (f.id.value) await call('/api/admin/cameras/' + f.id.value, { method: 'PUT', body });
       else await call('/api/admin/cameras', { method: 'POST', body });

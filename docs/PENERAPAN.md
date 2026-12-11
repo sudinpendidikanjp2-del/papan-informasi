@@ -135,13 +135,13 @@ Layar sentuh kiosk pengambilan nomor memakai alamat `https://.../kiosk` dengan c
 
 ## 5b. Kamera dan CCTV
 
-Tambahkan kamera di Admin > **Kamera**, lalu tautkan ke layar di halaman **Layar** (README bagian *Kamera dan CCTV* menjelaskan jenis sumber dan batasnya). Hal yang perlu disiapkan di server atau perangkat:
+Tambahkan kamera di Admin > **Kamera**, lalu pilih layar yang menampilkannya di form kamera (kosongkan = semua layar; posisi dan ukuran jendela diatur di halaman **Layar**) (README bagian *Kamera dan CCTV* menjelaskan jenis sumber dan batasnya). Hal yang perlu disiapkan di server atau perangkat:
 
 - **HTTP (MJPEG/snapshot)**: tidak butuh paket tambahan. Pastikan server dapat membuka URL kamera (`curl -I http://alamat/video.mjpg`). Kamera `https://` bersertifikat self-signed: set `CAMERA_TLS_INSECURE=1` di berkas lingkungan.
 - **RTSP**: butuh `ffmpeg` (sudah ada di image Docker; di systemd `sudo apt install ffmpeg`). Server harus di jaringan yang sama dengan kamera atau memiliki rute ke sana. Uji dari server: `ffmpeg -rtsp_transport tcp -i rtsp://… -frames:v 1 -f null -`.
 - **USB di server**: pastikan `ls /dev/video*` menampilkan perangkat dan akun layanan boleh membacanya (unit systemd bawaan memakai `PrivateDevices=true`, yang menyembunyikan `/dev/video*`: buat drop-in `sudo systemctl edit papan-informasi` berisi `[Service]`, `PrivateDevices=false`, `SupplementaryGroups=video`, lalu `sudo systemctl restart papan-informasi`). Di Docker, aktifkan baris `devices` dan `group_add` pada `docker-compose.yml` (komentar di berkas itu) atau jalankan `docker run --device /dev/video0 --group-add video …`.
 - **USB di perangkat layar (browser)**: berfungsi hanya lewat **HTTPS atau `localhost`**. Pada layar kiosk di mesin yang sama dengan server, buka `http://localhost:3000/layar/<slug>`. Agar kiosk tidak menampilkan permintaan izin, jalankan `KIOSK_CAMERA=1 deploy/kiosk-display.sh` (menambah `--use-fake-ui-for-media-stream`, yang otomatis menyetujui izin kamera di profil kiosk itu saja).
-- **Keamanan**: gunakan akun kamera khusus baca-saja. Aliran publik hanya untuk kamera aktif yang dipakai suatu layar, tetapi **siapa pun yang dapat membuka papan dapat menonton kamera itu**; jangan tautkan kamera yang tidak boleh terlihat pengunjung.
+- **Keamanan**: gunakan akun kamera khusus baca-saja. Aliran publik tersedia untuk kamera **aktif**, dan **siapa pun yang dapat membuka papan dapat menonton kamera itu**; jangan aktifkan kamera yang tidak boleh terlihat pengunjung. Pembatasan per layar hanya mengatur tampilan, bukan otorisasi.
 
 ## 6. Backup dan pemulihan
 

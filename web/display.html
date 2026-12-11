@@ -179,17 +179,53 @@
     .offline { position: fixed; top: .8rem; left: 50%; transform: translateX(-50%); z-index: 25; background: var(--red); color: #fff; padding: .45rem 1rem; border-radius: 999px; font-size: .95rem; font-weight: 600; box-shadow: var(--shadow-lg); }
 
     /* Jendela kamera: jendela kecil tetap di salah satu sudut papan (kiri/kanan, atas/bawah), ukuran skala TV. */
-    .camwin { position: fixed; z-index: 12; width: 26rem; aspect-ratio: 16 / 9; border-radius: 1.1rem; overflow: hidden; background: #0c1b34; border: .22rem solid #fff; box-shadow: var(--shadow-lg); }
-    .camwin[data-size="sm"] { width: 18rem; }
-    .camwin[data-size="lg"] { width: 38rem; }
+    /* Jendela kamera: grid petak 16:9 yang dapat digeser (maksimal 2 baris terlihat), tombol layar penuh di header dan di tiap petak. */
+    .camwin { --w: 26rem; --c: 1; position: fixed; z-index: 12; width: var(--w); display: flex; flex-direction: column; border-radius: 1.1rem; overflow: hidden; background: #0c1b34; border: .22rem solid #fff; box-shadow: var(--shadow-lg); }
+    .camwin[data-size="sm"] { --w: 18rem; }
+    .camwin[data-size="lg"] { --w: 38rem; }
+    .camwin[data-n="2"] { --c: 2; }
     .camwin[data-pos="br"] { right: 1.5rem; bottom: 1.5rem; }
     .camwin[data-pos="bl"] { left: 1.5rem; bottom: 1.5rem; }
     .camwin[data-pos="tr"] { right: 1.5rem; top: 7.4rem; } /* di bawah header agar nama instansi dan jam tetap terlihat */
     .camwin[data-pos="tl"] { left: 1.5rem; top: 7.4rem; }
-    .camframe, .camframe img, .camframe video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #0c1b34; }
-    .camlbl { position: absolute; left: .6rem; bottom: .5rem; max-width: calc(100% - 1.2rem); padding: .15rem .6rem; border-radius: 999px; background: rgba(12,27,52,.72); color: #fff; font-size: .8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .camoff { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 1rem; background: rgba(12,27,52,.82); color: #fff; font-size: .95rem; font-weight: 600; }
+    .camwin.hidden { display: none; }
+    .camhead { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .35rem .5rem .35rem .8rem; color: #fff; font-size: .85rem; font-weight: 700; }
+    .camttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .camall, .camfs1, .camfs-btn { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; border: 0; cursor: pointer; color: #fff; background: rgba(255,255,255,.16); font: inherit; touch-action: manipulation; }
+    .camall { padding: .25rem .7rem; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+    .camall .ic { width: 1rem; height: 1rem; }
+    .camall:hover, .camfs1:hover, .camfs-btn:hover { background: rgba(255,255,255,.3); }
+    .camall:focus-visible, .camfs1:focus-visible, .camfs-btn:focus-visible { outline: 3px solid var(--yellow, #ffc52e); outline-offset: 2px; }
+    .camgrid { display: grid; grid-template-columns: repeat(var(--c), minmax(0, 1fr)); gap: .4rem; padding: 0 .4rem .4rem; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y proximity; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.4) transparent; }
+    .camwin:not([data-n="1"]) .camgrid { max-height: calc((var(--w) - 1.2rem) * .5625 + .4rem + .4rem); }
+    .camgrid.dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+    .camtile { position: relative; aspect-ratio: 16 / 9; border-radius: .7rem; overflow: hidden; background: #0c1b34; scroll-snap-align: start; min-width: 0; }
+    .camframe, .camframe img, .camframe video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #0c1b34; -webkit-user-drag: none; }
+    .camlbl { position: absolute; left: .5rem; bottom: .4rem; max-width: calc(100% - 3.4rem); padding: .12rem .55rem; border-radius: 999px; background: rgba(12,27,52,.72); color: #fff; font-size: .75rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .camoff { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: .6rem; background: rgba(12,27,52,.82); color: #fff; font-size: .8rem; font-weight: 600; }
     .camoff.hidden { display: none; }
+    .camfs1 { position: absolute; right: .4rem; bottom: .4rem; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: rgba(12,27,52,.72); }
+    .camfs1 .ic { width: 1rem; height: 1rem; }
+    @media (pointer: coarse) { .camfs1 { width: 2.9rem; height: 2.9rem; } .camall { padding: .55rem 1rem; } .camfs-btn { width: 3.2rem; height: 3.2rem; } }
+    /* Layar penuh: semua kamera atau satu kamera. */
+    .camfs { position: fixed; inset: 0; z-index: 18; display: flex; flex-direction: column; background: #07101f; color: #fff;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    .camfs.hidden { display: none; }
+    .camfs-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem 1.2rem; }
+    .camfs-title { font-size: 1.15rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .camfs-actions { display: flex; gap: .5rem; }
+    .camfs-btn { width: 2.8rem; height: 2.8rem; border-radius: 50%; }
+    .camfs-btn .ic { width: 1.3rem; height: 1.3rem; }
+    .camfs-body { flex: 1; min-height: 0; padding: 0 1.2rem 1.2rem; }
+    .camfs-all { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); gap: .6rem; }
+    .camfs-all .camtile { aspect-ratio: auto; min-height: 0; }
+    .camfs-all.many { grid-template-rows: none; grid-auto-rows: auto; overflow-y: auto; align-content: start; }
+    .camfs-all.many .camtile { aspect-ratio: 16 / 9; }
+    .camfs-all .camlbl { font-size: .9rem; }
+    .camfs-one { display: flex; }
+    .camfs-one .camtile { flex: 1; aspect-ratio: auto; border-radius: .9rem; }
+    .camfs-one .camlbl { display: none; }
+    .camfs-one .camoff { font-size: 1.1rem; }
 
     /* ===== Tablet landscape: skala TV terlalu kecil di bawah 1280 px ===== */
     @media (min-width: 821px) and (max-width: 1279px) { html { font-size: 14px; } }
@@ -256,8 +292,10 @@
       .ig:focus-visible { outline: 3px solid var(--yellow, #ffc52e); outline-offset: 2px; }
 
       /* Jendela kamera di ponsel: kotak selebar konten di bawah panggung, bukan jendela mengambang. */
-      .camwin, .camwin[data-size] { position: relative; inset: auto; width: 100%; margin-top: .8rem; border-radius: 1.1rem; z-index: auto; }
-      .camwin.hidden { display: none; }
+      .camwin, .camwin[data-size] { --w: 100%; position: relative; inset: auto; width: 100%; margin-top: .8rem; z-index: auto; }
+      .camwin:not([data-n="1"]) .camgrid { max-height: 60vw; }
+      .camfs-all { gap: .4rem; }
+      .camfs-body { padding: 0 .6rem .6rem; }
 
       /* Kartu antrian mengambang dan tombol kecilnya (ditempatkan oleh JS di salah satu dari empat sudut). */
       .qsafe { display: block; position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
@@ -323,11 +361,7 @@
           <div class="lbl"><span>Tayangan</span><span id="trackerCount"></span></div>
           <div class="segs" id="tracker"></div>
         </div>
-        <div class="camwin hidden" id="camwin" data-pos="br" data-size="md" aria-label="Kamera">
-          <div class="camframe" id="camframe"></div>
-          <span class="camlbl" id="camlbl"></span>
-          <div class="camoff" id="camoff">Menghubungkan ke kamera…</div>
-        </div>
+        <div class="camwin hidden" id="camwin" data-pos="br" data-size="md" aria-label="Kamera"></div>
         <div class="infogrid-wrap" aria-label="Daftar informasi">
           <div class="infogrid-h">Daftar informasi</div>
           <div class="infogrid" id="infoGrid"></div>
@@ -368,6 +402,7 @@
     <div class="qgrid" id="qgrid"></div>
   </div>
   <button type="button" class="qfab" id="qfab" aria-label="Buka kartu antrian"><span class="num" id="qfabNum">&mdash;</span></button>
+  <div class="camfs hidden" id="camfs" role="dialog" aria-modal="true" aria-label="Kamera layar penuh" aria-hidden="true"></div>
   <div class="saver hidden" id="saver"></div>
   <div class="offline hidden" id="offline" role="status">Koneksi ke server terputus, mencoba lagi…</div>
 

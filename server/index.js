@@ -236,13 +236,22 @@ async function api(req, res, url) {
 
   // Kamera: aliran JPEG berbagi (multipart) dan status. Publik hanya untuk kamera aktif yang dipakai suatu layar;
   // admin yang login boleh menonton kamera apa pun (pratinjau).
-  const camMatch = p.match(/^\/api\/camera\/(\d+)\/(stream|status)$/);
+  if (m === 'GET' && p === '/api/cameras') return send(res, 200, cameras.visibleFor(screenSlug));
+  const camMatch = p.match(/^\/api\/camera\/(\d+)\/(stream|status|frame)$/);
   if (m === 'GET' && camMatch) {
     const id = Number(camMatch[1]);
     const admin = (auth.getSession(sessionToken(req)) || {}).role === 'admin';
     const ok = admin ? cameras.exists(id) : cameras.isPublic(id);
     if (!ok) throw new HttpError(404, 'Kamera tidak ditemukan');
     if (camMatch[2] === 'status') return send(res, 200, { state: cameras.status(id).state });
+    if (camMatch[2] === 'frame') {
+      // Grid dan tampilan semua kamera mengambil gambar terbaru berkala (tanpa sambungan panjang per kamera).
+      hit('camframe:' + clientIp(req), Number(process.env.CAMERA_FRAME_RATE || 1800));
+      const r = await cameras.probe(id, 8000);
+      if (!r.ok) throw new HttpError(502, r.error);
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store, private' });
+      return res.end(r.frame);
+    }
     hit('camstream:' + clientIp(req), Number(process.env.CAMERA_STREAM_RATE || 60));
     return streamCamera(req, res, id);
   }

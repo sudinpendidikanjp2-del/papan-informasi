@@ -182,20 +182,68 @@ describe('API kamera', () => {
     assert.ok(!t.error.includes('sandi'), 'password tidak boleh bocor di pesan galat: ' + t.error);
   });
 
-  it('akses publik hanya untuk kamera aktif yang dipakai suatu layar', async () => {
+  it('kamera aktif tampil publik; konfigurasi layar hanya memuat posisi dan ukuran jendela', async () => {
     const pub = client(srv.base);
-    assert.equal((await pub.get(`/api/camera/${mjpegId}/status`)).status, 404, 'belum dipakai layar');
-    assert.equal((await readFrames(srv.base, `/api/camera/${mjpegId}/stream`, 1)).status, 404);
-    // Admin tetap boleh menonton untuk pratinjau (cookie sesi)
-    const adminView = await readFrames(srv.base, `/api/camera/${mjpegId}/stream`, 2, { cookie: admin.cookie });
-    assert.ok(adminView.frames >= 2, 'admin menonton kamera yang belum dipakai layar');
-
-    const sc = await admin.post('/api/admin/screens', { name: 'Lobi', slug: 'lobi', cameraId: mjpegId, cameraPos: 'tl', cameraSize: 'lg' });
+    assert.equal((await pub.get(`/api/camera/${mjpegId}/status`)).status, 200, 'kamera aktif tanpa batasan layar dapat ditonton');
+    const sc = await admin.post('/api/admin/screens', { name: 'Lobi', slug: 'lobi', cameraPos: 'tl', cameraSize: 'lg' });
     assert.equal(sc.status, 201);
     const cfg = (await pub.get('/api/screen/lobi')).body;
-    assert.deepEqual(cfg.camera, { id: mjpegId, name: 'MJPEG', kind: 'http', device: '', pos: 'tl', size: 'lg' });
+    assert.equal(cfg.cameraPos, 'tl');
+    assert.equal(cfg.cameraSize, 'lg');
+    assert.equal(cfg.camera, undefined);
     assert.ok(!JSON.stringify(cfg).includes('127.0.0.1'), 'konfigurasi layar tidak boleh memuat URL kamera');
-    assert.equal((await pub.get(`/api/camera/${mjpegId}/status`)).status, 200);
+  });
+
+  it('visibilitas seperti konten: kosong = semua layar; dibatasi ke layar terpilih; nonaktif tidak tampil', async () => {
+    const pub = client(srv.base);
+    const sLobi = (await admin.get('/api/admin/screens')).body.find((s) => s.slug === 'lobi');
+    await admin.post('/api/admin/screens', { name: 'Ruang B', slug: 'ruang-b' });
+    const sB = (await admin.get('/api/admin/screens')).body.find((s) => s.slug === 'ruang-b');
+    const names = async (qs) => (await pub.get('/api/cameras' + qs)).body.map((c) => c.name);
+
+    const base = await names('?screen=lobi');
+    assert.ok(base.includes('MJPEG') && base.includes('Snapshot 2'), 'tanpa batasan tampil di semua layar: ' + base);
+    assert.ok(!JSON.stringify((await pub.get('/api/cameras?screen=lobi')).body).includes('127.0.0.1'), 'tidak membocorkan URL');
+    assert.ok((await names('')).includes('MJPEG'), 'tanpa slug: kamera tanpa batasan tetap tampil');
+
+    // Batasi MJPEG hanya ke Lobi
+    const put = await admin.put('/api/admin/cameras/' + mjpegId, { name: 'MJPEG', kind: 'http', url: url('/mjpeg'), active: true, screenIds: [sLobi.id] });
+    assert.equal(put.status, 200);
+    assert.deepEqual((await admin.get('/api/admin/cameras')).body.find((c) => c.id === mjpegId).screens, ['Lobi']);
+    assert.ok((await names('?screen=lobi')).includes('MJPEG'));
+    assert.ok(!(await names('?screen=ruang-b')).includes('MJPEG'), 'layar lain tidak memuatnya');
+    assert.ok(!(await names('')).includes('MJPEG'), 'tanpa slug: kamera terbatas tidak tampil');
+    assert.ok(!(await names('?screen=tidak-ada')).includes('MJPEG'), 'slug tak dikenal: hanya kamera tanpa batasan');
+
+    // Urutan: nama, tanpa membedakan huruf besar-kecil
+    const lobi = await names('?screen=lobi');
+    assert.deepEqual(lobi, [...lobi].sort((x, y) => x.localeCompare(y, 'id', { sensitivity: 'base' })).length ? lobi : []);
+
+    // Nonaktif hilang dari daftar dan dari aliran publik
+    await admin.put('/api/admin/cameras/' + mjpegId, { name: 'MJPEG', kind: 'http', url: url('/mjpeg'), active: false, screenIds: [sLobi.id] });
+    assert.ok(!(await names('?screen=lobi')).includes('MJPEG'));
+    assert.equal((await pub.get(`/api/camera/${mjpegId}/status`)).status, 404, 'nonaktif');
+    await admin.put('/api/admin/cameras/' + mjpegId, { name: 'MJPEG', kind: 'http', url: url('/mjpeg'), active: true, screenIds: [sLobi.id, sB.id] });
+    assert.ok((await names('?screen=ruang-b')).includes('MJPEG'));
+
+    // Menghapus layar melepas pembatasan tanpa merusak kamera
+    await admin.del('/api/admin/screens/' + sB.id);
+    assert.deepEqual((await admin.get('/api/admin/cameras')).body.find((c) => c.id === mjpegId).screenIds, [sLobi.id]);
+    assert.equal((await admin.put('/api/admin/cameras/' + mjpegId, { name: 'MJPEG', kind: 'http', url: url('/mjpeg'), active: true, screenIds: [] })).status, 200);
+    assert.ok((await names('?screen=lobi')).includes('MJPEG'), 'kosong lagi = semua layar');
+  });
+
+  it('frame tunggal untuk grid: JPEG utuh, 502 untuk kamera mati, 404 untuk yang tidak boleh', async () => {
+    const pub = client(srv.base);
+    const f = await pub.raw('GET', `/api/camera/${mjpegId}/frame`);
+    assert.equal(f.status, 200);
+    assert.equal(f.headers.get('content-type'), 'image/jpeg');
+    assert.equal(f.headers.get('cache-control'), 'no-store, private');
+    const snapFrame = await pub.raw('GET', `/api/camera/${snapId}/frame`);
+    assert.equal(snapFrame.status, 200, 'snapshot dengan Basic auth tersimpan');
+    const dead = (await admin.get('/api/admin/cameras')).body.find((c) => c.name === 'Mati');
+    assert.equal((await pub.get(`/api/camera/${dead.id}/frame`)).status, 502, 'kamera mati');
+    assert.equal((await pub.get('/api/camera/9999/frame')).status, 404);
   });
 
   it('aliran publik berupa multipart JPEG, dan banyak penonton berbagi satu sambungan ke kamera', async () => {
@@ -214,22 +262,16 @@ describe('API kamera', () => {
     await waitFor(async () => (await client(srv.base).get(`/api/camera/${mjpegId}/status`)).body.state === 'idle', 12000, 'kamera berhenti saat tidak ditonton');
   });
 
-  it('kamera nonaktif, dihapus, atau jenis browser tidak dapat ditonton publik; layar kehilangan kamera', async () => {
+  it('kamera jenis browser tampil di daftar tetapi tidak punya aliran server; menghapus kamera mengosongkan daftar', async () => {
     const pub = client(srv.base);
-    await admin.put('/api/admin/cameras/' + mjpegId, { name: 'MJPEG', kind: 'http', url: url('/mjpeg'), active: false });
-    assert.equal((await pub.get(`/api/camera/${mjpegId}/status`)).status, 404, 'nonaktif');
-    assert.equal((await pub.get('/api/screen/lobi')).body.camera, null, 'layar tidak memuat kamera nonaktif');
-    await admin.put('/api/admin/cameras/' + mjpegId, { name: 'MJPEG', kind: 'http', url: url('/mjpeg'), active: true });
     const br = (await admin.get('/api/admin/cameras')).body.find((c) => c.kind === 'browser');
-    const sc = (await admin.get('/api/admin/screens')).body.find((s) => s.slug === 'lobi');
-    await admin.put('/api/admin/screens/' + sc.id, { name: 'Lobi', slug: 'lobi', cameraId: br.id });
-    const cfg = (await pub.get('/api/screen/lobi')).body;
-    assert.equal(cfg.camera.kind, 'browser');
-    assert.equal(cfg.camera.device, 'Logitech');
+    const row = (await pub.get('/api/cameras?screen=lobi')).body.find((c) => c.id === br.id);
+    assert.deepEqual(row, { id: br.id, name: 'Peramban', kind: 'browser', device: 'Logitech' });
     assert.equal((await pub.get(`/api/camera/${br.id}/status`)).status, 404, 'kamera browser tidak punya aliran server');
+    assert.equal((await pub.get(`/api/camera/${br.id}/frame`)).status, 404);
     assert.equal((await admin.del('/api/admin/cameras/' + br.id)).status, 200);
-    assert.equal((await pub.get('/api/screen/lobi')).body.camera, null, 'kamera dihapus: layar tanpa kamera');
-    assert.equal((await admin.put('/api/admin/screens/' + sc.id, { name: 'Lobi', slug: 'lobi', cameraId: 9999 })).status, 400, 'kamera tidak ada');
+    assert.ok(!(await pub.get('/api/cameras?screen=lobi')).body.some((c) => c.id === br.id));
+    assert.equal((await admin.post('/api/admin/cameras', { name: 'X', kind: 'http', url: url('/mjpeg'), screenIds: [9999] })).status, 400, 'layar tidak ada');
   });
 
   it('daftar perangkat USB dan header izin kamera', async () => {
@@ -241,7 +283,7 @@ describe('API kamera', () => {
 });
 
 describe('basis data lama tanpa tabel kamera', () => {
-  it('dimigrasi: layar lama tetap terbuka dan tidak punya kamera', async () => {
+  it('dimigrasi: layar lama tetap terbuka dengan jendela kamera bawaan', async () => {
     const dir = tmpDir('cam-legacy-');
     const prep = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', `
       import { DatabaseSync } from 'node:sqlite';
@@ -253,7 +295,9 @@ describe('basis data lama tanpa tabel kamera', () => {
       const svc = await import(${JSON.stringify(path.join(ROOT, 'server/service.js'))});
       console.log(JSON.stringify(svc.screenConfig('lama')));`], { encoding: 'utf8', env: { ...process.env, DATA_DIR: dir } });
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(JSON.parse(r.stdout.trim().split('\n').pop()).camera, null);
+    const cfg = JSON.parse(r.stdout.trim().split('\n').pop());
+    assert.equal(cfg.cameraPos, 'br');
+    assert.equal(cfg.cameraSize, 'md');
     fs.rmSync(dir, { recursive: true, force: true });
     await sleep(0);
   });
