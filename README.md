@@ -60,6 +60,38 @@ Setiap layar didaftarkan di halaman **Layar** dengan nama dan *slug* (mis. `lobi
 - Alamat `/` tanpa parameter menampilkan semua antrian dan **hanya** konten bersama.
 - Slug yang belum didaftarkan tetap menampilkan konten bersama, disertai peringatan di layar.
 
+## Printer thermal (cetak nomor antrian)
+
+Admin > **Printer** menambahkan printer thermal ESC/POS (58 atau 80 mm). Saat tamu menekan layanan di kiosk, nomor dicetak sesuai **template** yang disusun di halaman yang sama: blok teks (ukuran 1-6×, tebal, rata), garis, spasi, dan **kode QR** (isi bebas, bawaan `{url}` = halaman pantau tiket), dengan pratinjau struk langsung. Variabel: `{org} {category} {number} {date} {time} {ahead} {eta} {priority} {url}`; blok yang hanya berisi variabel kosong dilewati. Teks dicetak sebagai ASCII (huruf beraksen disederhanakan); logo gambar belum didukung.
+
+| Koneksi | Cara kerja | Syarat |
+|---|---|---|
+| **Jaringan** | server mengirim ESC/POS lewat TCP ke `alamat:9100` | server dapat menjangkau printer |
+| **USB/serial di server** | server menulis ke `/dev/usb/lpN`, `/dev/ttyUSBN`, `/dev/ttyACMN`, `/dev/ttySN`, atau `/dev/rfcommN` | pengguna server punya izin ke perangkat (grup `lp`/`dialout`; di Docker tambahkan `devices`) |
+| **USB di perangkat kiosk (WebUSB)** | server membuat byte, browser kiosk mengirimnya | Chrome/Edge, **HTTPS atau localhost**, ketuk **Hubungkan printer** sekali di kiosk |
+| **Serial di perangkat kiosk (Web Serial)** | idem, lewat port serial/USB-serial/Bluetooth | idem |
+
+Kiosk memakai printer bertanda **Default**; `/kiosk?printer=ID` memilih printer tertentu dan `/kiosk?printer=off` mematikan cetak. Bila printer gagal (mati, kertas habis, tidak terjangkau), **nomor tetap terbit**: slip di layar menampilkan galat dan tombol **Cetak ulang**. Pekerjaan cetak per printer berjalan satu per satu. Batas: `PRINT_RATE` (20 cetak ulang per menit per alamat). **Printer fisik belum diuji** (tidak ada di lingkungan pengembangan): yang teruji adalah byte ESC/POS lewat printer TCP palsu dan WebUSB palsu. Printer murah yang tidak mendukung bitmap `GS v 0` atau QR bawaan perlu dicoba dengan cara cetak QR lainnya di template. Tombol **Uji cetak** di tabel printer mencetak contoh.
+
+## Kamera dan CCTV
+
+Admin > **Kamera** menambahkan sumber video dan menentukan **layar mana yang menampilkannya**, sama seperti konten: centang layar tertentu, atau **kosongkan semua = tampil di semua layar** (pada `/` tanpa slug hanya kamera tanpa batasan). Kamera nonaktif tidak tampil di mana pun. Admin > **Layar** hanya mengatur sudut (kiri/kanan, atas/bawah) dan ukuran jendela kamera di layar itu.
+
+Papan menampilkan **satu jendela kamera di sudut** berisi **grid** semua kamera yang boleh tampil (2 kolom, 2 baris terlihat; bila lebih banyak, **geser** dengan sentuhan, roda mouse, atau seret mouse; di layar TV tanpa interaksi grid berganti halaman sendiri tiap ±9 detik). Tombol **Semua** di header jendela membuka **layar penuh semua kamera**; tombol di pojok tiap petak membuka **layar penuh satu kamera** (dengan tombol sebelumnya/berikutnya dan kembali ke semua; Esc atau × menutup, dan tertutup sendiri setelah 5 menit tanpa interaksi). Selama layar penuh terbuka, screensaver tidak menutupinya. Di ponsel jendela menjadi kotak selebar konten di bawah panggung. Jenis sumber:
+
+| Jenis | Sumber | Catatan |
+|---|---|---|
+| **HTTP** | aliran MJPEG atau snapshot JPEG (`http://pengguna:sandi@alamat/video.mjpg`) | autentikasi Basic; snapshot diambil tiap 1/fps detik; `https://` bersertifikat self-signed butuh `CAMERA_TLS_INSECURE=1` |
+| **RTSP** | `rtsp://pengguna:sandi@alamat:554/stream1` | server menjalankan **ffmpeg** (TCP) dan mengubahnya menjadi JPEG; server harus bisa menjangkau kamera |
+| **USB di server** | `/dev/video0` | ditangkap ffmpeg (V4L2) pada mesin server; di Docker butuh `--device` (lihat docs/PENERAPAN.md) |
+| **USB di perangkat layar** | kamera yang terpasang di perangkat yang membuka papan | `getUserMedia` di browser layar: butuh **HTTPS atau localhost** dan izin kamera |
+
+Cara kerjanya: tiap kamera server punya **satu sambungan sumber yang dibagi** ke semua layar yang menontonnya (dihentikan 5 detik setelah penonton terakhir pergi) dan bila sumber putus akan menyambung ulang dengan jeda bertahap (2 sampai 30 detik) sambil papan menampilkan pesan. URL dan password **disimpan di server dan tidak pernah dikirim ke browser layar**; admin hanya melihat versi tersamar (`pengguna:***@…`). Aliran publik hanya tersedia untuk kamera **aktif** (admin yang login bisa melihat pratinjau kamera apa pun lewat tombol *Uji*), dibatasi `CAMERA_MAX_VIEWERS` (30) penonton per kamera dan `CAMERA_STREAM_RATE` (60) sambungan per menit per alamat.
+
+Browser hanya mengizinkan sekitar 6 sambungan sekaligus ke satu alamat, jadi grid dengan banyak kamera memakai **gambar terbaru yang diambil berkala** (±1 gambar per detik per petak, `GET /api/camera/<id>/frame`, batas `CAMERA_FRAME_RATE` 1800 per menit per alamat) dan hanya untuk petak yang sedang terlihat, sedangkan layar penuh satu kamera dan jendela berisi satu kamera memakai **aliran MJPEG** yang mulus. Kamera "USB di perangkat layar" dibuka sekali dan dipakai bersama oleh semua petaknya.
+
+Batas yang jujur: RTSP dan USB-server membutuhkan ffmpeg dan CPU (gambar dikecilkan ke tinggi maks 720 px, bawaan 5 fps); snapshot/MJPEG HTTP tidak butuh ffmpeg. Kredensial RTSP ikut di argumen proses ffmpeg (terlihat lewat `ps` oleh pengguna lain di mesin yang sama), jadi pakai akun kamera baca-saja. Autentikasi Digest, audio, PTZ, dan perekaman tidak didukung. Diuji otomatis dengan kamera MJPEG/snapshot palsu, ffmpeg (lavfi) dan kamera palsu Chromium; **RTSP dan USB sungguhan belum diuji** karena tidak ada kamera di lingkungan pengembangan.
+
 ## Login pegawai
 
 - Admin membuat akun di halaman **Pegawai** (username, password, peran) dan mencentang meja yang boleh dipakai pegawai itu.

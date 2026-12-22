@@ -59,6 +59,11 @@
     .slip .track-card img { width: 7.5rem; height: 7.5rem; flex: none; border-radius: .6rem; background: #fff; }
     .slip .track-card .t { font-weight: 700; font-size: 1.15rem; }
     .slip .track-card .d { color: var(--ink-2); font-size: .98rem; margin-top: .25rem; }
+    .slip .print-row { display: flex; align-items: center; justify-content: center; gap: .8rem; flex-wrap: wrap; color: #fff; margin-top: .9rem; font-size: 1.05rem; font-weight: 600; }
+    .slip .print-row.err { color: #ffd9d9; }
+    .reprint, .pairbtn { border: 0; cursor: pointer; font: inherit; font-weight: 700; border-radius: 999px; padding: .5rem 1.1rem; background: var(--yellow); color: var(--ink); touch-action: manipulation; }
+    .pairbtn { margin-right: .8rem; font-size: .95rem; background: var(--blue-50, #eaf1ff); color: var(--blue, #2f6df0); }
+    .clk { display: flex; align-items: center; }
     @keyframes shrink { to { transform: scaleX(0); } }
     .hero .hero-pill.y { background: var(--yellow); color: var(--ink); font-weight: 700; }
 
@@ -84,7 +89,7 @@
         <img id="logo" alt="" class="hidden">
         <div class="nm" id="orgName">Ambil Nomor Antrian</div>
       </div>
-      <div class="clk"><span id="clkIc"></span><span id="clock">--:--</span></div>
+      <div class="clk"><button type="button" class="pairbtn hidden" id="pair">Hubungkan printer</button><span id="clkIc"></span><span id="clock">--:--</span></div>
     </header>
 
     <section class="greet">
@@ -126,6 +131,10 @@
           <div class="t">Pantau dari ponsel Anda</div>
           <div class="d">Pindai kode QR untuk melihat sisa antrian dan mendapat peringatan saat giliran Anda tiba.</div>
         </div>
+      </div>
+      <div class="print-row hidden" id="printRow">
+        <span id="printMsg"></span>
+        <button type="button" class="reprint hidden" id="reprint">Cetak ulang</button>
       </div>
       <div class="note">Silakan menunggu hingga nomor Anda dipanggil. Ketuk layar untuk menutup.</div>
     </div>

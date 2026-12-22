@@ -76,6 +76,8 @@
       <button class="nav-item" data-page="dashboard"><span data-ic="grid"></span>Dasbor</button>
       <button class="nav-item" data-page="content"><span data-ic="image"></span>Konten<span class="cnt hidden" id="navContentCnt"></span></button>
       <button class="nav-item" data-page="screens"><span data-ic="monitor"></span>Layar</button>
+      <button class="nav-item" data-page="cameras"><span data-ic="camera"></span>Kamera</button>
+      <button class="nav-item" data-page="printers"><span data-ic="printer"></span>Printer</button>
 
       <div class="nav-label">Antrian</div>
       <button class="nav-item" data-page="queue"><span data-ic="list"></span>Kategori &amp; meja</button>
@@ -161,6 +163,55 @@
             </table>
           </div>
           <p class="hint" style="margin-top:12px">Alamat <b>/</b> tanpa parameter menampilkan semua antrian dan hanya konten bersama.</p>
+        </section>
+
+        <!-- ===== KAMERA ===== -->
+        <section class="page" id="page-cameras">
+          <div class="page-head">
+            <div><h1>Kamera <small id="camerasSub"></small></h1><p>Sambungkan CCTV atau kamera, lalu tampilkan di layar sebagai jendela kecil di salah satu sudut (atur di halaman Layar).</p></div>
+            <button class="btn" id="addCamera"><span data-ic="plus"></span>Tambah kamera</button>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Kamera</th><th>Sumber</th><th>Tampil di layar</th><th>Status</th><th></th></tr></thead>
+              <tbody id="cameraRows"></tbody>
+            </table>
+          </div>
+          <p class="hint" style="margin-top:12px">Kamera hanya dapat ditonton publik bila aktif dan dipakai sebuah layar. URL dan password kamera tersimpan di server dan tidak dikirim ke layar. Gunakan akun kamera khusus baca-saja.</p>
+        </section>
+
+        <!-- ===== PRINTER ===== -->
+        <section class="page" id="page-printers">
+          <div class="page-head">
+            <div><h1>Printer <small id="printersSub"></small></h1><p>Printer thermal untuk mencetak nomor antrian saat tamu menekan tombol di kiosk, lengkap dengan kode QR pelacakan.</p></div>
+            <button class="btn" id="addPrinter"><span data-ic="plus"></span>Tambah printer</button>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Printer</th><th>Koneksi</th><th>Kertas</th><th>Status</th><th></th></tr></thead>
+              <tbody id="printerRows"></tbody>
+            </table>
+          </div>
+          <p class="hint" style="margin-top:12px">Kiosk memakai printer bertanda <b>Default</b>. Untuk kiosk tertentu, buka <code>/kiosk?printer=ID</code> (ID ada di tabel), atau <code>/kiosk?printer=off</code> untuk mematikan cetak.</p>
+
+          <div class="card" style="margin-top:22px">
+            <div class="section-title">Template nomor antrian <span class="muted" id="tplMsg" style="text-transform:none;letter-spacing:0;font-weight:400"></span></div>
+            <div class="split tpl-wrap">
+              <div>
+                <div id="tplBlocks" class="tpl-blocks"></div>
+                <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px">
+                  <select id="tplAdd" aria-label="Tambah blok"><option value="">+ Tambah blok…</option><option value="text">Teks</option><option value="line">Garis</option><option value="feed">Spasi kosong</option><option value="qr">Kode QR</option></select>
+                  <button class="btn btn-ghost" type="button" id="tplReset">Kembalikan bawaan</button>
+                  <button class="btn" type="button" id="tplSave">Simpan template</button>
+                </div>
+                <p class="hint" style="margin-top:10px">Variabel: <code>{org}</code> <code>{category}</code> <code>{number}</code> <code>{date}</code> <code>{time}</code> <code>{ahead}</code> <code>{eta}</code> <code>{priority}</code> <code>{url}</code>. Blok yang hanya berisi variabel kosong (mis. <code>{priority}</code> pada nomor biasa) dilewati. Teks dicetak sebagai ASCII: huruf beraksen disederhanakan.</p>
+              </div>
+              <div>
+                <div class="row" style="gap:8px;align-items:center;margin-bottom:8px"><label for="tplWidth" class="muted">Pratinjau kertas</label><select id="tplWidth"><option value="58">58 mm</option><option value="80">80 mm</option></select></div>
+                <div class="rcpt-wrap"><div class="rcpt" id="tplPreview"></div></div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- ===== KATEGORI & MEJA ===== -->
@@ -321,7 +372,40 @@
         <div class="field"><label>Idle sebelum screensaver (menit)</label><input name="idleMinutes" type="number" min="1" max="120" placeholder="Ikut pengaturan umum"></div>
         <label class="switch"><span><div class="t">Tampilkan antrian di layar ini</div><div class="d">Matikan agar layar hanya menjadi papan informasi: tanpa nomor antrian dan suara, pengunjung bisa memilih informasi dengan menggerakkan kursor atau menyentuh layar.</div></span><input type="checkbox" name="showQueue" id="showQueue" checked><span class="track"></span></label>
         <div class="field" id="resumeField"><label>Lanjut otomatis setelah (detik tanpa gerakan)</label><input name="resumeSeconds" type="number" min="5" max="600" placeholder="20"><span class="hint">Selama pengunjung menggerakkan kursor atau menyentuh layar, durasi tayang dihentikan sementara. Bila diam selama ini, tayangan dilanjutkan.</span></div>
+        <div class="field"><label>Jendela kamera di layar ini</label>
+          <div class="row" style="gap:10px">
+            <select name="cameraPos" aria-label="Posisi jendela kamera"><option value="br">Kanan bawah</option><option value="bl">Kiri bawah</option><option value="tr">Kanan atas</option><option value="tl">Kiri atas</option></select>
+            <select name="cameraSize" aria-label="Ukuran jendela kamera"><option value="sm">Kecil</option><option value="md">Sedang</option><option value="lg">Besar</option></select>
+          </div>
+          <span class="hint">Kamera yang tampil di layar ini diatur di halaman Kamera (kolom "Tampil di layar"). Bila banyak, jendela menjadi grid yang dapat digeser. Di ponsel tampil sebagai kotak di bawah konten.</span>
+        </div>
         <div class="field" id="screenCatsField"><label>Kategori yang ditampilkan <span class="muted" style="font-weight:400">(kosongkan semua = semua)</span></label><div class="checks" id="screenCats"></div></div>
+        <div class="dfoot"><button class="btn btn-ghost" type="button" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div>
+      </form>
+
+      <!-- Kamera -->
+      <form id="cameraForm" class="hidden">
+        <input type="hidden" name="id">
+        <div class="field"><label>Nama kamera</label><input name="name" maxlength="80" required placeholder="CCTV lobi"></div>
+        <div class="field"><label>Jenis sumber</label>
+          <select name="kind" id="camKind">
+            <option value="http">HTTP: MJPEG atau snapshot JPEG</option>
+            <option value="rtsp">RTSP (diubah ffmpeg di server)</option>
+            <option value="usb">USB di server (/dev/videoN)</option>
+            <option value="browser">USB di perangkat layar (browser)</option>
+          </select>
+        </div>
+        <div class="field" id="camUrlField"><label>URL kamera</label><input name="url" id="camUrl" maxlength="500" autocomplete="off" placeholder="http://192.168.1.20/video.mjpg"><span class="hint" id="camUrlHint"></span></div>
+        <div class="field hidden" id="camDeviceField"><label>Perangkat</label><input name="device" id="camDevice" maxlength="80" list="camDevices" autocomplete="off" placeholder="/dev/video0"><datalist id="camDevices"></datalist><span class="hint" id="camDeviceHint"></span></div>
+        <div class="field" id="camFpsField"><label>Frame per detik</label><input name="fps" type="number" min="1" max="15" value="5"><span class="hint">Untuk RTSP, USB, dan snapshot. Nilai kecil menghemat bandwidth dan CPU.</span></div>
+        <div class="field"><label>Tampil di layar <span class="muted" style="font-weight:400">(kosongkan semua = semua layar)</span></label><div class="checks" id="cameraScreens"></div></div>
+        <label class="switch"><span><div class="t">Aktif</div><div class="d">Kamera nonaktif tidak tampil di layar mana pun.</div></span><input type="checkbox" name="active" checked><span class="track"></span></label>
+        <div class="field hidden" id="camTestBox">
+          <label>Uji sambungan</label>
+          <div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" type="button" id="camTest"><span data-ic="play"></span>Uji dan lihat gambar</button><span class="muted" id="camTestMsg"></span></div>
+          <img id="camPreview" class="cam-prev hidden" alt="Pratinjau kamera">
+          <span class="hint">Simpan perubahan lebih dulu; pengujian memakai konfigurasi yang tersimpan.</span>
+        </div>
         <div class="dfoot"><button class="btn btn-ghost" type="button" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div>
       </form>
 
@@ -339,6 +423,29 @@
         <div class="field"><label>Nama meja</label><input name="name" maxlength="80" required></div>
         <div class="field"><label>Kategori yang dilayani</label><select name="categoryId" id="ctrCat"></select></div>
         <label class="switch"><span><div class="t">Meja aktif</div></span><input type="checkbox" name="active" checked><span class="track"></span></label>
+        <div class="dfoot"><button class="btn btn-ghost" type="button" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div>
+      </form>
+
+      <!-- Printer -->
+      <form id="printerForm" class="hidden">
+        <input type="hidden" name="id">
+        <div class="field"><label>Nama printer</label><input name="name" maxlength="80" required placeholder="Printer kiosk lobi"></div>
+        <div class="field"><label>Koneksi</label>
+          <select name="kind" id="prKind">
+            <option value="network">Jaringan LAN/WiFi (TCP port 9100)</option>
+            <option value="usb">USB atau serial di server (/dev/…)</option>
+            <option value="webusb">USB di perangkat kiosk (WebUSB)</option>
+            <option value="webserial">Serial/USB di perangkat kiosk (Web Serial)</option>
+          </select>
+          <span class="hint" id="prKindHint"></span>
+        </div>
+        <div class="field" id="prHostField"><label>Alamat printer</label><div class="row" style="gap:10px"><input name="host" maxlength="253" placeholder="192.168.1.50" style="flex:1"><input name="port" type="number" min="1" max="65535" value="9100" style="width:110px" aria-label="Port"></div></div>
+        <div class="field hidden" id="prDeviceField"><label>Perangkat</label><input name="device" list="prDevices" maxlength="40" autocomplete="off" placeholder="/dev/usb/lp0"><datalist id="prDevices"></datalist><span class="hint">Pengguna server perlu izin ke perangkat ini (grup <code>lp</code> atau <code>dialout</code>; di Docker tambahkan <code>--device</code>).</span></div>
+        <div class="field hidden" id="prBaudField"><label>Baud rate (serial)</label><select name="baud"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></div>
+        <div class="field"><label>Lebar kertas</label><select name="width"><option value="58">58 mm (32 karakter)</option><option value="80">80 mm (48 karakter)</option></select></div>
+        <label class="switch"><span><div class="t">Potong kertas otomatis</div><div class="d">Matikan bila printer tidak punya pemotong.</div></span><input type="checkbox" name="cut" checked><span class="track"></span></label>
+        <label class="switch"><span><div class="t">Default untuk kiosk</div><div class="d">Dipakai kiosk yang tidak menentukan printer.</div></span><input type="checkbox" name="isDefault"><span class="track"></span></label>
+        <label class="switch"><span><div class="t">Aktif</div></span><input type="checkbox" name="active" checked><span class="track"></span></label>
         <div class="dfoot"><button class="btn btn-ghost" type="button" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div>
       </form>
 

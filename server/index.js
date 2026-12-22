@@ -10,6 +10,8 @@ import * as svc from './service.js';
 import { HttpError, bus } from './service.js';
 import * as auth from './auth.js';
 import * as media from './media.js';
+import * as cameras from './camera.js';
+import * as printer from './printer.js';
 import * as notify from './notify.js';
 import { hit } from './ratelimit.js';
 import { checkUpload } from './upload-check.js';
@@ -92,6 +94,7 @@ function readJson(req) {
 
 const isHttps = (req) =>
   !!req.socket.encrypted || (TRUST_PROXY && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https');
+const baseOf = (req) => `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`;
 
 // Alamat klien untuk pembatas login. Di belakang proxy tepercaya dipakai X-Forwarded-For (entri pertama).
 function clientIp(req) {
@@ -158,7 +161,11 @@ async function api(req, res, url) {
   // Publik. Parameter ?screen=<slug> (dikirim klien dari jalur /layar/<slug>) memfilter konten dan antrian sesuai pengaturan layar.
   const screenSlug = url.searchParams.get('screen');
   if (m === 'GET' && p === '/api/time') return send(res, 200, { now: Date.now() });
-  if (m === 'GET' && p === '/api/settings') return send(res, 200, getSettings());
+  if (m === 'GET' && p === '/api/settings') {
+    const { print_template: _tpl, ...pub } = getSettings(); // susunan cetak hanya untuk admin dan printer
+    return send(res, 200, pub);
+  }
+  if (m === 'GET' && p === '/api/printers') return send(res, 200, printer.publicInfo());
   if (m === 'GET' && p === '/api/state') return send(res, 200, svc.snapshot(screenSlug));
   if (m === 'GET' && p === '/api/playlist') return send(res, 200, svc.playlist(screenSlug));
   if (m === 'GET' && p === '/api/categories') return send(res, 200, svc.listCategories());
@@ -172,18 +179,28 @@ async function api(req, res, url) {
     if (b.priority && getSettings().priority_enabled !== '1') {
       throw new HttpError(403, 'Antrian prioritas tidak tersedia di kiosk ini');
     }
-    return send(res, 201, svc.createTicket(Number(b.categoryId), { priority: !!b.priority }));
+    const t = svc.createTicket(Number(b.categoryId), { priority: !!b.priority });
+    // Kiosk yang punya printer meminta cetak sekaligus. Kegagalan cetak tidak membatalkan nomor (lihat t.print).
+    if (b.printerId) t.print = await printer.printTicket(Number(b.printerId), { ...t, createdAt: Date.now() }, baseOf(req));
+    return send(res, 201, t);
   }
 
   // Pantau tiket dari ponsel pengunjung. Token 96 bit di URL adalah satu-satunya kunci akses.
   if (m === 'GET' && p === '/api/push/config') return send(res, 200, notify.pushConfig());
-  const tk = p.match(/^\/api\/ticket\/([a-f0-9]{24})(\/push|\/qr\.svg)?$/);
+  const tk = p.match(/^\/api\/ticket\/([a-f0-9]{24})(\/push|\/qr\.svg|\/print)?$/);
   if (tk) {
     const token = tk[1];
     if (!tk[2] && m === 'GET') return send(res, 200, svc.ticketStatus(token));
     if (tk[2] === '/push' && m === 'POST') {
       hit('push:' + clientIp(req), 20);
       return send(res, 200, notify.subscribe(token, (await readJson(req)).subscription));
+    }
+    if (tk[2] === '/print' && m === 'POST') {
+      hit('print:' + clientIp(req), Number(process.env.PRINT_RATE || 20));
+      const st = svc.ticketStatus(token);
+      if (st.expired) throw new HttpError(400, 'Nomor ini sudah kedaluwarsa');
+      const b = await readJson(req);
+      return send(res, 200, await printer.printTicket(Number(b.printerId), { ...st, token }, baseOf(req)));
     }
     if (tk[2] === '/qr.svg' && m === 'GET') {
       svc.ticketStatus(token); // 404 bila tiket tidak ada
@@ -233,6 +250,28 @@ async function api(req, res, url) {
     return send(res, 200, actions[action]());
   }
 
+  // Kamera: aliran JPEG berbagi (multipart) dan status. Publik hanya untuk kamera aktif yang dipakai suatu layar;
+  // admin yang login boleh menonton kamera apa pun (pratinjau).
+  if (m === 'GET' && p === '/api/cameras') return send(res, 200, cameras.visibleFor(screenSlug));
+  const camMatch = p.match(/^\/api\/camera\/(\d+)\/(stream|status|frame)$/);
+  if (m === 'GET' && camMatch) {
+    const id = Number(camMatch[1]);
+    const admin = (auth.getSession(sessionToken(req)) || {}).role === 'admin';
+    const ok = admin ? cameras.exists(id) : cameras.isPublic(id);
+    if (!ok) throw new HttpError(404, 'Kamera tidak ditemukan');
+    if (camMatch[2] === 'status') return send(res, 200, { state: cameras.status(id).state });
+    if (camMatch[2] === 'frame') {
+      // Grid dan tampilan semua kamera mengambil gambar terbaru berkala (tanpa sambungan panjang per kamera).
+      hit('camframe:' + clientIp(req), Number(process.env.CAMERA_FRAME_RATE || 1800));
+      const r = await cameras.probe(id, 8000);
+      if (!r.ok) throw new HttpError(502, r.error);
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store, private' });
+      return res.end(r.frame);
+    }
+    hit('camstream:' + clientIp(req), Number(process.env.CAMERA_STREAM_RATE || 60));
+    return streamCamera(req, res, id);
+  }
+
   // Admin
   if (p.startsWith('/api/admin/')) {
     const session = requireSession(req, 'admin');
@@ -240,6 +279,28 @@ async function api(req, res, url) {
   }
 
   throw new HttpError(404, 'Tidak ditemukan');
+}
+
+// Mengalirkan frame sebagai multipart/x-mixed-replace; <img> di semua browser utama menampilkannya langsung.
+function streamCamera(req, res, id) {
+  if (cameras.status(id).viewers >= cameras.MAX_VIEWERS) throw new HttpError(503, 'Terlalu banyak penonton untuk kamera ini');
+  res.writeHead(200, {
+    'content-type': 'multipart/x-mixed-replace; boundary=papanframe',
+    'cache-control': 'no-store, private',
+    'x-accel-buffering': 'no',
+    connection: 'close',
+  });
+  const sink = {
+    write(frame) {
+      if (res.writableLength > 2 * 1024 * 1024) return; // penonton lambat: lewati frame, jangan menumpuk memori
+      res.write('--papanframe\r\ncontent-type: image/jpeg\r\ncontent-length: ' + frame.length + '\r\n\r\n');
+      res.write(frame);
+      res.write('\r\n');
+    },
+    end() { res.end(); },
+  };
+  const unsub = cameras.subscribe(id, sink);
+  res.on('close', unsub);
 }
 
 async function adminApi(req, res, url, session) {
@@ -303,6 +364,33 @@ async function adminApi(req, res, url, session) {
   const scrId = idOf(/^\/api\/admin\/screens\/(\d+)$/);
   if (scrId && m === 'PUT') return send(res, 200, svc.saveScreen(scrId, await readJson(req)));
   if (scrId && m === 'DELETE') return send(res, 200, svc.deleteScreen(scrId));
+
+  if (m === 'GET' && p === '/api/admin/cameras') return send(res, 200, cameras.list());
+  if (m === 'POST' && p === '/api/admin/cameras') return send(res, 201, cameras.save(null, await readJson(req)));
+  if (m === 'GET' && p === '/api/admin/cameras/devices') return send(res, 200, { devices: cameras.devices(), ffmpeg: media.ffmpegAvailable });
+  if (m === 'GET' && p === '/api/admin/printers') return send(res, 200, printer.list());
+  if (m === 'POST' && p === '/api/admin/printers') return send(res, 201, printer.save(null, await readJson(req)));
+  if (m === 'GET' && p === '/api/admin/printers/devices') return send(res, 200, { devices: printer.devices() });
+  if (m === 'GET' && p === '/api/admin/print/template') return send(res, 200, { template: printer.getTemplate() });
+  if (m === 'PUT' && p === '/api/admin/print/template') return send(res, 200, printer.saveTemplate((await readJson(req)).template));
+  if (m === 'DELETE' && p === '/api/admin/print/template') return send(res, 200, printer.resetTemplate());
+  const prId = idOf(/^\/api\/admin\/printers\/(\d+)$/);
+  if (prId && m === 'PUT') return send(res, 200, printer.save(prId, await readJson(req)));
+  if (prId && m === 'DELETE') return send(res, 200, printer.remove(prId));
+  const prTest = p.match(/^\/api\/admin\/printers\/(\d+)\/test$/);
+  if (prTest && m === 'POST') return send(res, 200, await printer.printTest(Number(prTest[1]), baseOf(req)));
+  const camId = idOf(/^\/api\/admin\/cameras\/(\d+)$/);
+  if (camId && m === 'PUT') return send(res, 200, cameras.save(camId, await readJson(req)));
+  if (camId && m === 'DELETE') return send(res, 200, cameras.remove(camId));
+  const camTest = p.match(/^\/api\/admin\/cameras\/(\d+)\/(test|snapshot)$/);
+  if (camTest && m === (camTest[2] === 'test' ? 'POST' : 'GET')) {
+    if (!cameras.exists(Number(camTest[1]))) throw new HttpError(404, 'Kamera tidak ditemukan');
+    const r = await cameras.probe(Number(camTest[1]));
+    if (camTest[2] === 'test') return send(res, 200, { ok: r.ok, bytes: r.bytes || 0, error: r.error || '' });
+    if (!r.ok) throw new HttpError(502, r.error);
+    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' });
+    return res.end(r.frame);
+  }
 
   if (m === 'GET' && p === '/api/admin/users') return send(res, 200, auth.listUsers());
   if (m === 'POST' && p === '/api/admin/users') {
@@ -511,7 +599,7 @@ function setSecurityHeaders(req, res, pathname) {
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('x-frame-options', 'SAMEORIGIN');
   res.setHeader('referrer-policy', 'no-referrer');
-  res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  res.setHeader('permissions-policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(self), serial=(self)');
   if (isHttps(req)) res.setHeader('strict-transport-security', 'max-age=15552000');
   if (pathname.startsWith('/uploads/')) {
     if (pathname.toLowerCase().endsWith('.svg')) {
@@ -715,6 +803,7 @@ async function shutdown(signal) {
   }
   setTimeout(() => server.closeAllConnections(), 3000).unref();
 
+  cameras.shutdown();
   await Promise.all([closed, media.shutdown()]);
   for (const f of activeUploads) {
     try { fs.unlinkSync(f); } catch { /* sudah terhapus */ }

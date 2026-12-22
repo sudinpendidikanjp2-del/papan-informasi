@@ -1,5 +1,6 @@
 import './icons.js';
 import './common.js';
+import * as bp from './printer-browser.js';
 
 (function () {
   const P = window.Papan;
@@ -8,6 +9,51 @@ import './common.js';
   let cats = [];
   let busy = false;
   let hideTimer = null;
+  let printers = { defaultId: null, printers: [] };
+  let lastToken = null;
+
+  // Printer kiosk: ?printer=<id> memilih printer tertentu, ?printer=off mematikan cetak; tanpa parameter memakai printer default admin.
+  const wanted = new URLSearchParams(location.search).get('printer');
+  const printer = () => {
+    if (wanted === 'off') return null;
+    const id = wanted ? Number(wanted) : printers.defaultId;
+    return printers.printers.find((p) => p.id === id) || null;
+  };
+  async function loadPrinters() {
+    try { printers = await P.api('/api/printers'); } catch { /* tanpa printer */ }
+    const pr = printer();
+    const browserKind = pr && (pr.kind === 'webusb' || pr.kind === 'webserial');
+    $('pair').classList.toggle('hidden', !(browserKind && !(await bp.paired(pr.kind))));
+  }
+  $('pair').addEventListener('click', async () => {
+    const pr = printer();
+    try { await bp.pair(pr.kind); $('pair').classList.add('hidden'); P.toast('Printer terhubung'); } catch (e) { P.toast(e.message); }
+  });
+
+  // Hasil cetak: dari server (printer jaringan/USB server) atau dikirim browser kiosk (WebUSB/Web Serial).
+  async function showPrint(r) {
+    const row = $('printRow');
+    const msg = $('printMsg');
+    row.classList.remove('hidden', 'err');
+    $('reprint').classList.add('hidden');
+    if (!r) { row.classList.add('hidden'); return; }
+    if (r.ok && r.mode === 'browser') {
+      msg.textContent = 'Mencetak…';
+      try { await bp.send(r.kind, bp.b64ToBytes(r.data), r.baud); r = { ok: true }; } catch (e) { r = { ok: false, error: e.message }; }
+    }
+    if (r.ok) { msg.textContent = 'Nomor sedang dicetak'; return; }
+    row.classList.add('err');
+    msg.textContent = 'Gagal mencetak: ' + (r.error || 'printer tidak tersedia') + '. Silakan catat nomor Anda atau pindai QR.';
+    $('reprint').classList.remove('hidden');
+  }
+  $('reprint').addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const pr = printer();
+    if (!lastToken || !pr) return;
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(close, 20000);
+    try { showPrint(await P.api('/api/ticket/' + lastToken + '/print', { method: 'POST', body: { printerId: pr.id } })); } catch (err) { showPrint({ ok: false, error: err.message }); }
+  });
 
   $('clkIc').innerHTML = P.icon('clock');
   $('prioIc').innerHTML = P.icon('star');
@@ -63,7 +109,9 @@ import './common.js';
     btn.disabled = true;
     try {
       const priority = $('prio').checked;
-      const t = await P.api('/api/tickets', { method: 'POST', body: { categoryId: cat.id, priority } });
+      const t = await P.api('/api/tickets', { method: 'POST', body: { categoryId: cat.id, priority, printerId: printer() ? printer().id : undefined } });
+      lastToken = t.token;
+      showPrint(printer() ? t.print : null);
       $('sNum').textContent = t.label;
       $('sCat').textContent = cat.name;
       $('sAhead').textContent = t.ahead;
@@ -103,12 +151,13 @@ import './common.js';
   $('overlay').addEventListener('click', close);
 
   loadSettings();
+  loadPrinters();
   loadCats().catch(() => P.toast('Gagal memuat layanan'));
   P.timeSync.sync().then(tickClock);
   setInterval(tickClock, 1000);
   setInterval(() => P.timeSync.sync(), 60000);
   P.connectWS((msg) => {
-    if (msg.type === 'settings') loadSettings();
+    if (msg.type === 'settings') { loadSettings(); loadPrinters(); }
     if (msg.type === 'categories' || msg.type === 'queue' || msg.type === 'hello') loadCats().catch(() => {});
   });
 })();

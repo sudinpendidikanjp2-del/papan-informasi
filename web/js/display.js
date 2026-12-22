@@ -2,6 +2,7 @@ import './icons.js';
 import './common.js';
 import { renderMarkdown } from './markdown.js';
 import { loadYouTubeApi } from './youtube.js';
+import { createCameras } from './cameras.js';
 
 (function () {
   const P = window.Papan;
@@ -456,6 +457,7 @@ import { loadYouTubeApi } from './youtube.js';
   }
 
   function isIdle() {
+    if (cams.isFullscreen()) return false;
     if (!saverItems.length || (!infoOnly && !snap)) return false;
     const own = screenCfg && screenCfg.idleMinutes;
     const minutes = Math.max(1, parseInt(own || settings.idle_minutes || '3', 10));
@@ -694,7 +696,7 @@ import { loadYouTubeApi } from './youtube.js';
 
   // Slug yang belum terdaftar tetap menampilkan konten bersama, disertai peringatan.
   async function loadScreen() {
-    if (!slug) return;
+    if (!slug) { await applyCamera(); return; }
     try {
       screenCfg = await P.api('/api/screen/' + encodeURIComponent(slug));
       screenMissing = false;
@@ -709,6 +711,23 @@ import { loadYouTubeApi } from './youtube.js';
     }
     applyIdentity();
     applyMode();
+    await applyCamera();
+  }
+
+  // ---------- Jendela kamera ----------
+  // Daftar kamera yang tampil di layar ini (mengikuti visibilitas seperti konten) dan seluruh UI-nya ada di cameras.js.
+  // URL dan kredensial kamera tidak pernah sampai ke sini.
+  const cams = createCameras({
+    P,
+    win: $('camwin'),
+    fs: $('camfs'),
+    onFullscreen: (open) => { if (open) lastUserActivity = P.timeSync.now(); }, // layar penuh dihitung sebagai aktivitas: screensaver tidak menutupinya
+  });
+
+  async function applyCamera() {
+    let list = [];
+    try { list = await P.api('/api/cameras' + scopeQs); } catch { return; /* pertahankan tampilan terakhir */ }
+    cams.update(list, screenCfg && screenCfg.cameraPos, screenCfg && screenCfg.cameraSize);
   }
 
   // Mode layar: tampil antrian atau hanya papan informasi. Perubahan mode saat berjalan memuat ulang halaman
