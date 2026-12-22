@@ -10,7 +10,7 @@ Panduan memasang Papan Informasi di server dan layar sungguhan. Semua berkas con
 2. [Pasang dengan systemd (disarankan)](#2-pasang-dengan-systemd-disarankan)
 3. [Alternatif: Docker Compose](#3-alternatif-docker-compose)
 4. [HTTPS](#4-https)
-5. [Memasang layar kiosk](#5-memasang-layar-kiosk), lalu [Kamera dan CCTV](#5b-kamera-dan-cctv)
+5. [Memasang layar kiosk](#5-memasang-layar-kiosk), lalu [Kamera dan CCTV](#5b-kamera-dan-cctv) dan [Printer thermal](#5c-printer-thermal)
 6. [Backup dan pemulihan](#6-backup-dan-pemulihan)
 7. [Pembaruan versi](#7-pembaruan-versi)
 8. [Pemantauan](#8-pemantauan)
@@ -142,6 +142,15 @@ Tambahkan kamera di Admin > **Kamera**, lalu pilih layar yang menampilkannya di 
 - **USB di server**: pastikan `ls /dev/video*` menampilkan perangkat dan akun layanan boleh membacanya (unit systemd bawaan memakai `PrivateDevices=true`, yang menyembunyikan `/dev/video*`: buat drop-in `sudo systemctl edit papan-informasi` berisi `[Service]`, `PrivateDevices=false`, `SupplementaryGroups=video`, lalu `sudo systemctl restart papan-informasi`). Di Docker, aktifkan baris `devices` dan `group_add` pada `docker-compose.yml` (komentar di berkas itu) atau jalankan `docker run --device /dev/video0 --group-add video …`.
 - **USB di perangkat layar (browser)**: berfungsi hanya lewat **HTTPS atau `localhost`**. Pada layar kiosk di mesin yang sama dengan server, buka `http://localhost:3000/layar/<slug>`. Agar kiosk tidak menampilkan permintaan izin, jalankan `KIOSK_CAMERA=1 deploy/kiosk-display.sh` (menambah `--use-fake-ui-for-media-stream`, yang otomatis menyetujui izin kamera di profil kiosk itu saja).
 - **Keamanan**: gunakan akun kamera khusus baca-saja. Aliran publik tersedia untuk kamera **aktif**, dan **siapa pun yang dapat membuka papan dapat menonton kamera itu**; jangan aktifkan kamera yang tidak boleh terlihat pengunjung. Pembatasan per layar hanya mengatur tampilan, bukan otorisasi.
+
+## 5c. Printer thermal
+
+Tambahkan printer di Admin > **Printer** (README bagian *Printer thermal* menjelaskan template dan jenis koneksi). Persiapan:
+
+- **Jaringan**: beri printer IP tetap dan pastikan server dapat membuka `IP:9100` (`nc -zv 192.168.1.50 9100`). Di Docker, container harus punya rute ke IP itu.
+- **USB di server**: cek `ls /dev/usb/lp*` atau `/dev/ttyUSB*`. Beri izin: `sudo usermod -aG lp,dialout papan` (pengguna layanan systemd) lalu mulai ulang layanan. Di Docker, tambahkan `devices: ["/dev/usb/lp0:/dev/usb/lp0"]` dan `group_add` grup `lp`. Modul `usblp` harus termuat (`lsmod | grep usblp`).
+- **USB/Serial di kiosk (browser)**: buka kiosk lewat `https://` atau `http://localhost`. Ketuk **Hubungkan printer** sekali dan pilih printer; Chrome mengingatnya. Di Linux, printer tidak boleh sedang diklaim driver `usblp` (WebUSB gagal membuka). Untuk kiosk tanpa pengawas, izin perangkat tetap perlu diberikan sekali oleh manusia.
+- Perilaku bila printer gagal: nomor tetap terbit dan kiosk menawarkan **Cetak ulang**.
 
 ## 6. Backup dan pemulihan
 

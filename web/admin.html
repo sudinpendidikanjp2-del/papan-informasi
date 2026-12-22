@@ -77,6 +77,7 @@
       <button class="nav-item" data-page="content"><span data-ic="image"></span>Konten<span class="cnt hidden" id="navContentCnt"></span></button>
       <button class="nav-item" data-page="screens"><span data-ic="monitor"></span>Layar</button>
       <button class="nav-item" data-page="cameras"><span data-ic="camera"></span>Kamera</button>
+      <button class="nav-item" data-page="printers"><span data-ic="printer"></span>Printer</button>
 
       <div class="nav-label">Antrian</div>
       <button class="nav-item" data-page="queue"><span data-ic="list"></span>Kategori &amp; meja</button>
@@ -177,6 +178,40 @@
             </table>
           </div>
           <p class="hint" style="margin-top:12px">Kamera hanya dapat ditonton publik bila aktif dan dipakai sebuah layar. URL dan password kamera tersimpan di server dan tidak dikirim ke layar. Gunakan akun kamera khusus baca-saja.</p>
+        </section>
+
+        <!-- ===== PRINTER ===== -->
+        <section class="page" id="page-printers">
+          <div class="page-head">
+            <div><h1>Printer <small id="printersSub"></small></h1><p>Printer thermal untuk mencetak nomor antrian saat tamu menekan tombol di kiosk, lengkap dengan kode QR pelacakan.</p></div>
+            <button class="btn" id="addPrinter"><span data-ic="plus"></span>Tambah printer</button>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Printer</th><th>Koneksi</th><th>Kertas</th><th>Status</th><th></th></tr></thead>
+              <tbody id="printerRows"></tbody>
+            </table>
+          </div>
+          <p class="hint" style="margin-top:12px">Kiosk memakai printer bertanda <b>Default</b>. Untuk kiosk tertentu, buka <code>/kiosk?printer=ID</code> (ID ada di tabel), atau <code>/kiosk?printer=off</code> untuk mematikan cetak.</p>
+
+          <div class="card" style="margin-top:22px">
+            <div class="section-title">Template nomor antrian <span class="muted" id="tplMsg" style="text-transform:none;letter-spacing:0;font-weight:400"></span></div>
+            <div class="split tpl-wrap">
+              <div>
+                <div id="tplBlocks" class="tpl-blocks"></div>
+                <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px">
+                  <select id="tplAdd" aria-label="Tambah blok"><option value="">+ Tambah blok…</option><option value="text">Teks</option><option value="line">Garis</option><option value="feed">Spasi kosong</option><option value="qr">Kode QR</option></select>
+                  <button class="btn btn-ghost" type="button" id="tplReset">Kembalikan bawaan</button>
+                  <button class="btn" type="button" id="tplSave">Simpan template</button>
+                </div>
+                <p class="hint" style="margin-top:10px">Variabel: <code>{org}</code> <code>{category}</code> <code>{number}</code> <code>{date}</code> <code>{time}</code> <code>{ahead}</code> <code>{eta}</code> <code>{priority}</code> <code>{url}</code>. Blok yang hanya berisi variabel kosong (mis. <code>{priority}</code> pada nomor biasa) dilewati. Teks dicetak sebagai ASCII: huruf beraksen disederhanakan.</p>
+              </div>
+              <div>
+                <div class="row" style="gap:8px;align-items:center;margin-bottom:8px"><label for="tplWidth" class="muted">Pratinjau kertas</label><select id="tplWidth"><option value="58">58 mm</option><option value="80">80 mm</option></select></div>
+                <div class="rcpt-wrap"><div class="rcpt" id="tplPreview"></div></div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- ===== KATEGORI & MEJA ===== -->
@@ -388,6 +423,29 @@
         <div class="field"><label>Nama meja</label><input name="name" maxlength="80" required></div>
         <div class="field"><label>Kategori yang dilayani</label><select name="categoryId" id="ctrCat"></select></div>
         <label class="switch"><span><div class="t">Meja aktif</div></span><input type="checkbox" name="active" checked><span class="track"></span></label>
+        <div class="dfoot"><button class="btn btn-ghost" type="button" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div>
+      </form>
+
+      <!-- Printer -->
+      <form id="printerForm" class="hidden">
+        <input type="hidden" name="id">
+        <div class="field"><label>Nama printer</label><input name="name" maxlength="80" required placeholder="Printer kiosk lobi"></div>
+        <div class="field"><label>Koneksi</label>
+          <select name="kind" id="prKind">
+            <option value="network">Jaringan LAN/WiFi (TCP port 9100)</option>
+            <option value="usb">USB atau serial di server (/dev/…)</option>
+            <option value="webusb">USB di perangkat kiosk (WebUSB)</option>
+            <option value="webserial">Serial/USB di perangkat kiosk (Web Serial)</option>
+          </select>
+          <span class="hint" id="prKindHint"></span>
+        </div>
+        <div class="field" id="prHostField"><label>Alamat printer</label><div class="row" style="gap:10px"><input name="host" maxlength="253" placeholder="192.168.1.50" style="flex:1"><input name="port" type="number" min="1" max="65535" value="9100" style="width:110px" aria-label="Port"></div></div>
+        <div class="field hidden" id="prDeviceField"><label>Perangkat</label><input name="device" list="prDevices" maxlength="40" autocomplete="off" placeholder="/dev/usb/lp0"><datalist id="prDevices"></datalist><span class="hint">Pengguna server perlu izin ke perangkat ini (grup <code>lp</code> atau <code>dialout</code>; di Docker tambahkan <code>--device</code>).</span></div>
+        <div class="field hidden" id="prBaudField"><label>Baud rate (serial)</label><select name="baud"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></div>
+        <div class="field"><label>Lebar kertas</label><select name="width"><option value="58">58 mm (32 karakter)</option><option value="80">80 mm (48 karakter)</option></select></div>
+        <label class="switch"><span><div class="t">Potong kertas otomatis</div><div class="d">Matikan bila printer tidak punya pemotong.</div></span><input type="checkbox" name="cut" checked><span class="track"></span></label>
+        <label class="switch"><span><div class="t">Default untuk kiosk</div><div class="d">Dipakai kiosk yang tidak menentukan printer.</div></span><input type="checkbox" name="isDefault"><span class="track"></span></label>
+        <label class="switch"><span><div class="t">Aktif</div></span><input type="checkbox" name="active" checked><span class="track"></span></label>
         <div class="dfoot"><button class="btn btn-ghost" type="button" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div>
       </form>
 

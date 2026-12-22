@@ -60,6 +60,19 @@ Setiap layar didaftarkan di halaman **Layar** dengan nama dan *slug* (mis. `lobi
 - Alamat `/` tanpa parameter menampilkan semua antrian dan **hanya** konten bersama.
 - Slug yang belum didaftarkan tetap menampilkan konten bersama, disertai peringatan di layar.
 
+## Printer thermal (cetak nomor antrian)
+
+Admin > **Printer** menambahkan printer thermal ESC/POS (58 atau 80 mm). Saat tamu menekan layanan di kiosk, nomor dicetak sesuai **template** yang disusun di halaman yang sama: blok teks (ukuran 1-6×, tebal, rata), garis, spasi, dan **kode QR** (isi bebas, bawaan `{url}` = halaman pantau tiket), dengan pratinjau struk langsung. Variabel: `{org} {category} {number} {date} {time} {ahead} {eta} {priority} {url}`; blok yang hanya berisi variabel kosong dilewati. Teks dicetak sebagai ASCII (huruf beraksen disederhanakan); logo gambar belum didukung.
+
+| Koneksi | Cara kerja | Syarat |
+|---|---|---|
+| **Jaringan** | server mengirim ESC/POS lewat TCP ke `alamat:9100` | server dapat menjangkau printer |
+| **USB/serial di server** | server menulis ke `/dev/usb/lpN`, `/dev/ttyUSBN`, `/dev/ttyACMN`, `/dev/ttySN`, atau `/dev/rfcommN` | pengguna server punya izin ke perangkat (grup `lp`/`dialout`; di Docker tambahkan `devices`) |
+| **USB di perangkat kiosk (WebUSB)** | server membuat byte, browser kiosk mengirimnya | Chrome/Edge, **HTTPS atau localhost**, ketuk **Hubungkan printer** sekali di kiosk |
+| **Serial di perangkat kiosk (Web Serial)** | idem, lewat port serial/USB-serial/Bluetooth | idem |
+
+Kiosk memakai printer bertanda **Default**; `/kiosk?printer=ID` memilih printer tertentu dan `/kiosk?printer=off` mematikan cetak. Bila printer gagal (mati, kertas habis, tidak terjangkau), **nomor tetap terbit**: slip di layar menampilkan galat dan tombol **Cetak ulang**. Pekerjaan cetak per printer berjalan satu per satu. Batas: `PRINT_RATE` (20 cetak ulang per menit per alamat). **Printer fisik belum diuji** (tidak ada di lingkungan pengembangan): yang teruji adalah byte ESC/POS lewat printer TCP palsu dan WebUSB palsu. Printer murah yang tidak mendukung bitmap `GS v 0` atau QR bawaan perlu dicoba dengan cara cetak QR lainnya di template. Tombol **Uji cetak** di tabel printer mencetak contoh.
+
 ## Kamera dan CCTV
 
 Admin > **Kamera** menambahkan sumber video dan menentukan **layar mana yang menampilkannya**, sama seperti konten: centang layar tertentu, atau **kosongkan semua = tampil di semua layar** (pada `/` tanpa slug hanya kamera tanpa batasan). Kamera nonaktif tidak tampil di mana pun. Admin > **Layar** hanya mengatur sudut (kiri/kanan, atas/bawah) dan ukuran jendela kamera di layar itu.

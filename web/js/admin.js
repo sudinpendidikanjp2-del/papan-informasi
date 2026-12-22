@@ -4,6 +4,8 @@ import Sortable from 'sortablejs';
 import { createDropzone, formatBytes } from './dropzone.js';
 import { uploadFile, watchConversion, formatEta, speedText } from './upload.js';
 import { parseYoutubeId, thumbnailUrl } from './youtube.js';
+import qrcode from 'qrcode-generator';
+import * as bp from './printer-browser.js';
 
 (function () {
   const P = window.Papan;
@@ -13,7 +15,7 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
   const PER_PAGE = 8;
 
   const PAGES = {
-    dashboard: 'Dasbor', content: 'Konten', screens: 'Layar', cameras: 'Kamera', queue: 'Kategori & meja',
+    dashboard: 'Dasbor', content: 'Konten', screens: 'Layar', cameras: 'Kamera', printers: 'Printer', queue: 'Kategori & meja',
     users: 'Pegawai', report: 'Laporan', settings: 'Pengaturan',
   };
   const TYPE = { text: ['Teks', 'list'], image: ['Gambar', 'image'], video: ['Video', 'play'], pdf: ['PDF', 'file'], youtube: ['YouTube', 'youtube'] };
@@ -23,6 +25,7 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
   let contents = [];
   let screens = [];
   let cameras = [];
+  let printers = [];
   let categories = [];
   let counters = [];
   let users = [];
@@ -179,6 +182,8 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
     // Urutan penting: layar dan meja dipakai oleh form konten dan pegawai.
     await Promise.all([loadQueue(), loadSettings()]);
     await loadCameras();
+    loadPrinters().catch(() => {});
+    loadTemplate().catch(() => {});
     await loadScreens();
     await Promise.all([loadContents(), loadUsers(), loadSummary()]);
   }
@@ -670,6 +675,212 @@ import { parseYoutubeId, thumbnailUrl } from './youtube.js';
     } catch { /* ditangani */ }
   });
 
+
+
+  // ---------- Printer thermal ----------
+
+  const PR_KIND = { network: 'Jaringan', usb: 'USB/serial di server', webusb: 'USB di perangkat kiosk (WebUSB)', webserial: 'Serial di perangkat kiosk (Web Serial)' };
+  const PR_HINT = {
+    network: 'Server mengirim langsung ke alamat printer. Pastikan server dapat menjangkaunya (cek: nc -zv alamat 9100).',
+    usb: 'Server menulis ke perangkat printer di mesin server.',
+    webusb: 'Byte dikirim oleh browser kiosk lewat WebUSB. Butuh Chrome/Edge, HTTPS atau localhost, dan sekali ketuk "Hubungkan printer" di kiosk. Printer tidak boleh dipakai driver sistem pada saat yang sama.',
+    webserial: 'Byte dikirim oleh browser kiosk lewat Web Serial (printer USB-serial atau Bluetooth serial). Butuh Chrome/Edge, HTTPS atau localhost, dan sekali ketuk "Hubungkan printer" di kiosk.',
+  };
+
+  async function loadPrinters() {
+    printers = await call('/api/admin/printers');
+    $('printersSub').textContent = '(' + printers.length + ')';
+    $('printerRows').innerHTML = printers.length
+      ? printers.map((p) => {
+          const conn = p.kind === 'network' ? esc(p.host) + ':' + p.port : p.kind === 'usb' ? esc(p.device) : '<span class="muted">' + PR_KIND[p.kind] + '</span>';
+          return '<tr><td><div class="who"><span class="avatar sq">' + I.svg('printer') + '</span><div><div class="n">' + esc(p.name) + (p.isDefault ? ' <span class="pill ok">Default</span>' : '') + '</div><div class="s">ID ' + p.id + ' · ' + PR_KIND[p.kind] + '</div></div></div></td>' +
+            '<td class="cam-src">' + conn + '</td>' +
+            '<td>' + p.width + ' mm' + (p.cut ? '' : ' <span class="muted">tanpa potong</span>') + '</td>' +
+            '<td>' + (p.active ? '<span class="pill ok">Aktif</span>' : '<span class="pill off">Nonaktif</span>') + '</td>' +
+            '<td><div class="acts"><button class="btn btn-ghost btn-sm" data-test="' + p.id + '">Uji cetak</button>' +
+            '<button class="btn btn-ghost btn-sm btn-icon" data-edit="' + p.id + '" aria-label="Ubah">' + I.svg('edit') + '</button>' +
+            '<button class="btn btn-danger btn-sm btn-icon" data-del="' + p.id + '" aria-label="Hapus">' + I.svg('trash') + '</button></div></td></tr>';
+        }).join('')
+      : '<tr><td colspan="5" class="empty">Belum ada printer. Tambahkan printer thermal ESC/POS (jaringan atau USB).</td></tr>';
+  }
+
+  function syncPrinterKind() {
+    const k = $('prKind').value;
+    $('prHostField').classList.toggle('hidden', k !== 'network');
+    $('prDeviceField').classList.toggle('hidden', k !== 'usb');
+    $('prBaudField').classList.toggle('hidden', k !== 'webserial' && k !== 'usb');
+    $('prKindHint').textContent = PR_HINT[k];
+    $('printerForm').elements.host.required = k === 'network';
+    $('printerForm').elements.device.required = k === 'usb';
+  }
+  $('prKind').addEventListener('change', syncPrinterKind);
+
+  async function openPrinterForm(p) {
+    const f = $('printerForm').elements;
+    f.id.value = p ? p.id : '';
+    f.name.value = p ? p.name : '';
+    f.kind.value = p ? p.kind : 'network';
+    f.host.value = p ? p.host : '';
+    f.port.value = p ? p.port : 9100;
+    f.device.value = p ? p.device : '';
+    f.baud.value = p ? p.baud : 9600;
+    f.width.value = p ? p.width : 58;
+    f.cut.checked = p ? p.cut : true;
+    f.isDefault.checked = p ? p.isDefault : !printers.length;
+    f.active.checked = p ? p.active : true;
+    syncPrinterKind();
+    openDrawer('printerForm', p ? 'Ubah printer' : 'Tambah printer');
+    try {
+      const d = await call('/api/admin/printers/devices');
+      $('prDevices').innerHTML = d.devices.map((x) => '<option value="' + esc(x) + '">').join('');
+    } catch { /* ditangani */ }
+  }
+  $('addPrinter').addEventListener('click', () => openPrinterForm(null));
+
+  // Uji cetak: printer server dikirim server; printer browser dikirim dari browser admin ini (perlu dipasangkan sekali).
+  async function testPrinter(id) {
+    const p = printers.find((x) => x.id === id);
+    try {
+      let r = await call('/api/admin/printers/' + id + '/test', { method: 'POST' });
+      if (r.ok && r.mode === 'browser') {
+        if (!(await bp.paired(r.kind))) await bp.pair(r.kind);
+        await bp.send(r.kind, bp.b64ToBytes(r.data), r.baud);
+        r = { ok: true };
+      }
+      P.toast(r.ok ? 'Uji cetak dikirim ke ' + p.name : 'Gagal: ' + r.error);
+    } catch (e) { P.toast(e.message || 'Gagal uji cetak'); }
+  }
+
+  $('printerRows').addEventListener('click', async (e) => {
+    const ed = e.target.closest('[data-edit]');
+    const del = e.target.closest('[data-del]');
+    const ts = e.target.closest('[data-test]');
+    if (ts) testPrinter(Number(ts.dataset.test));
+    if (ed) openPrinterForm(printers.find((p) => String(p.id) === ed.dataset.edit));
+    if (del && confirm('Hapus printer ini?')) { await call('/api/admin/printers/' + del.dataset.del, { method: 'DELETE' }); await loadPrinters(); }
+  });
+
+  $('printerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const body = { name: f.name.value, kind: f.kind.value, host: f.host.value, port: Number(f.port.value) || 9100, device: f.device.value, baud: Number(f.baud.value), width: Number(f.width.value), cut: f.cut.checked, isDefault: f.isDefault.checked, active: f.active.checked };
+    try {
+      if (f.id.value) await call('/api/admin/printers/' + f.id.value, { method: 'PUT', body });
+      else await call('/api/admin/printers', { method: 'POST', body });
+      P.toast('Printer disimpan');
+      closeDrawer();
+      await loadPrinters();
+    } catch { /* ditangani */ }
+  });
+
+  // ---------- Template nomor antrian ----------
+
+  let tpl = [];
+  const SAMPLE = { org: 'Dinas Pendidikan', category: 'Pelayanan Umum', number: 'A-001', date: '22/12/2026', time: '14:05', ahead: 3, eta: '9 menit', priority: '', url: 'https://contoh.id/antrian/abc123' };
+  const fillVars = (t) => String(t).replace(/\{(\w+)\}/g, (m, k) => (SAMPLE[k] === undefined ? '' : SAMPLE[k]));
+  const BLOCK_NEW = {
+    text: { type: 'text', text: '', size: 1, bold: false, align: 'center' },
+    line: { type: 'line', char: '-' },
+    feed: { type: 'feed', lines: 1 },
+    qr: { type: 'qr', text: '{url}', size: 6, mode: 'raster', align: 'center' },
+  };
+  const opts = (pairs, cur) => pairs.map(([v, l]) => '<option value="' + v + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + l + '</option>').join('');
+  const ALIGNS = [['left', 'Kiri'], ['center', 'Tengah'], ['right', 'Kanan']];
+
+  function renderTplBlocks() {
+    $('tplBlocks').innerHTML = tpl.map((b, i) => {
+      let f;
+      if (b.type === 'text') {
+        f = '<span class="k">Teks</span><input type="text" data-f="text" value="' + esc(b.text) + '" maxlength="200" aria-label="Isi teks">' +
+          '<select data-f="size" aria-label="Ukuran">' + opts([1, 2, 3, 4, 5, 6].map((n) => [n, n + '×']), b.size) + '</select>' +
+          '<select data-f="align" aria-label="Rata">' + opts(ALIGNS, b.align) + '</select>' +
+          '<label class="check"><input type="checkbox" data-f="bold"' + (b.bold ? ' checked' : '') + '> Tebal</label>';
+      } else if (b.type === 'line') {
+        f = '<span class="k">Garis</span><select data-f="char" aria-label="Karakter garis">' + opts([['-', '- - -'], ['=', '= = ='], ['.', '. . .'], ['*', '* * *']], b.char) + '</select>';
+      } else if (b.type === 'feed') {
+        f = '<span class="k">Spasi</span><input type="number" data-f="lines" min="1" max="10" value="' + b.lines + '" aria-label="Jumlah baris"> baris';
+      } else {
+        f = '<span class="k">QR</span><input type="text" data-f="text" value="' + esc(b.text) + '" maxlength="300" aria-label="Isi QR">' +
+          '<select data-f="size" aria-label="Ukuran modul">' + opts([2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, 'Modul ' + n]), b.size) + '</select>' +
+          '<select data-f="align" aria-label="Rata">' + opts(ALIGNS, b.align) + '</select>' +
+          '<select data-f="mode" aria-label="Cara cetak QR">' + opts([['raster', 'Gambar (disarankan)'], ['native', 'Perintah printer']], b.mode) + '</select>';
+      }
+      return '<div class="tpl-b" data-i="' + i + '"><div class="f">' + f + '</div><div class="a">' +
+        '<button type="button" class="btn btn-ghost btn-sm btn-icon" data-mv="-1" aria-label="Naik"' + (i === 0 ? ' disabled' : '') + '>' + I.svg('left').replace('class="ic"', 'class="ic" style="transform:rotate(90deg)"') + '</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm btn-icon" data-mv="1" aria-label="Turun"' + (i === tpl.length - 1 ? ' disabled' : '') + '>' + I.svg('left').replace('class="ic"', 'class="ic" style="transform:rotate(-90deg)"') + '</button>' +
+        '<button type="button" class="btn btn-danger btn-sm btn-icon" data-rm="1" aria-label="Hapus blok">' + I.svg('trash') + '</button></div></div>';
+    }).join('') || '<p class="muted">Template kosong. Tambahkan blok di bawah.</p>';
+    renderTplPreview();
+  }
+
+  // Pratinjau struk (perkiraan): lebar kertas dalam karakter, ukuran teks dikalikan, QR proporsional terhadap lebar titik.
+  function renderTplPreview() {
+    const w = Number($('tplWidth').value);
+    const cols = w === 80 ? 48 : 32;
+    const dots = w === 80 ? 576 : 384;
+    const box = $('tplPreview');
+    box.style.width = cols + 'ch';
+    box.innerHTML = tpl.map((b) => {
+      if (b.type === 'text') {
+        const t = fillVars(b.text);
+        if (!t.trim() && /\{\w+\}/.test(b.text)) return '';
+        return '<div class="l" style="text-align:' + b.align + ';font-size:' + 13 * b.size + 'px;font-weight:' + (b.bold ? 700 : 400) + '">' + esc(t) + '</div>';
+      }
+      if (b.type === 'line') return '<div class="l">' + esc(b.char.repeat(cols)) + '</div>';
+      if (b.type === 'feed') return '<div style="height:' + b.lines * 16 + 'px"></div>';
+      const text = fillVars(b.text);
+      if (!text) return '';
+      const q = qrcode(0, 'M'); q.addData(text); q.make();
+      const mods = q.getModuleCount() + 4;
+      const scale = Math.max(1, Math.min(b.size, Math.floor(dots / mods)));
+      const pct = (mods * scale / dots) * 100;
+      const j = b.align === 'left' ? '0 auto 0 0' : b.align === 'right' ? '0 0 0 auto' : '0 auto';
+      return '<div class="qr" style="width:' + pct.toFixed(1) + '%;margin:' + j + '">' + q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }) + '</div>';
+    }).join('');
+  }
+  $('tplWidth').addEventListener('change', renderTplPreview);
+
+  async function loadTemplate() {
+    tpl = (await call('/api/admin/print/template')).template;
+    renderTplBlocks();
+  }
+
+  $('tplBlocks').addEventListener('input', (e) => {
+    const row = e.target.closest('.tpl-b');
+    const fld = e.target.dataset.f;
+    if (!row || !fld) return;
+    const b = tpl[Number(row.dataset.i)];
+    if (e.target.type === 'checkbox') b[fld] = e.target.checked;
+    else if (['size', 'lines'].includes(fld)) b[fld] = Number(e.target.value) || 1;
+    else b[fld] = e.target.value;
+    renderTplPreview();
+  });
+  $('tplBlocks').addEventListener('click', (e) => {
+    const row = e.target.closest('.tpl-b');
+    if (!row) return;
+    const i = Number(row.dataset.i);
+    const mv = e.target.closest('[data-mv]');
+    if (e.target.closest('[data-rm]')) tpl.splice(i, 1);
+    else if (mv) { const j = i + Number(mv.dataset.mv); [tpl[i], tpl[j]] = [tpl[j], tpl[i]]; } else return;
+    renderTplBlocks();
+  });
+  $('tplAdd').addEventListener('change', () => {
+    const t = $('tplAdd').value;
+    if (t && tpl.length < 40) { tpl.push({ ...BLOCK_NEW[t] }); renderTplBlocks(); }
+    $('tplAdd').value = '';
+  });
+  $('tplSave').addEventListener('click', async () => {
+    try {
+      const r = await call('/api/admin/print/template', { method: 'PUT', body: { template: tpl } });
+      tpl = r.template; renderTplBlocks();
+      P.toast('Template disimpan');
+    } catch { /* ditangani */ }
+  });
+  $('tplReset').addEventListener('click', async () => {
+    if (!confirm('Kembalikan template ke susunan bawaan?')) return;
+    tpl = (await call('/api/admin/print/template', { method: 'DELETE' })).template;
+    renderTplBlocks();
+  });
 
   // ---------- Kamera ----------
 
