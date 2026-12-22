@@ -22,7 +22,7 @@ export async function pair(kind) {
     else state.serial = await navigator.serial.requestPort();
   } catch (e) {
     if (e && e.name === 'NotFoundError') throw new Error('Tidak ada printer yang dipilih.');
-    throw e;
+    throw new Error(explain(e, kind));
   }
   return true;
 }
@@ -66,12 +66,26 @@ async function once(kind, bytes, baud) {
   if (kind === 'webusb') await sendUsb(bytes); else await sendSerial(bytes, baud);
 }
 
+// Galat WebUSB/Web Serial dari browser sering kurang jelas ("Access denied"); terjemahkan ke penyebab dan langkah perbaikan.
+export function explain(e, kind) {
+  const n = (e && e.name) || '';
+  const m = String((e && e.message) || '');
+  if (kind === 'webusb' && (n === 'SecurityError' || n === 'NetworkError' || /access denied|unable to claim|claim/i.test(m))) {
+    return 'Akses ke printer USB ditolak oleh sistem operasi (' + m + '). Penyebab umum: (1) Windows: printer dipegang driver cetak bawaan; pasang driver WinUSB untuk printer itu dengan Zadig. (2) Linux: tanpa izin ke perangkat; tambahkan aturan udev untuk printer, atau driver usblp memegangnya (lepas dengan "sudo modprobe -r usblp"). (3) Ada program/tab lain yang sedang memakai printer. Alternatif tanpa pengaturan ini: sambungkan printer lewat jaringan, atau pakai jenis "USB/serial di server".';
+  }
+  if (kind === 'webserial' && (n === 'SecurityError' || n === 'NetworkError' || /access denied|failed to open/i.test(m))) {
+    return 'Port serial tidak dapat dibuka (' + m + '). Pastikan tidak dipakai program lain, kabel terpasang, dan (Linux) pengguna browser ada di grup dialout.';
+  }
+  if (n === 'NotAllowedError') return 'Izin perangkat ditolak atau pemilihan dibatalkan. Ketuk "Hubungkan printer" lalu pilih printer.';
+  return m || 'Gagal mengirim ke printer';
+}
+
 export async function send(kind, bytes, baud) {
   try {
     await once(kind, bytes, baud);
   } catch (e) {
     // Sambungan lama bisa basi (printer dicabut/dinyalakan ulang): tutup dan coba sekali lagi.
     try { if (kind === 'webusb' && state.usb && state.usb.opened) await state.usb.close(); if (kind === 'webserial' && state.serial && state.serial.writable) await state.serial.close(); } catch { /* abaikan */ }
-    try { await once(kind, bytes, baud); } catch (e2) { throw new Error(e2.message || e.message || 'Gagal mengirim ke printer'); }
+    try { await once(kind, bytes, baud); } catch (e2) { throw new Error(explain(e2, kind)); }
   }
 }
