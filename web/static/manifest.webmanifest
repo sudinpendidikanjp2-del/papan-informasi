@@ -1,0 +1,14 @@
+{
+  "name": "Pantau Antrian",
+  "short_name": "Antrian",
+  "description": "Pantau nomor antrian Anda dan terima pemberitahuan saat giliran tiba.",
+  "display": "standalone",
+  "background_color": "#f5f8fd",
+  "theme_color": "#2f6df0",
+  "lang": "id",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

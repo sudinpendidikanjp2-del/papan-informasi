@@ -14,9 +14,18 @@ const PUSH_HOSTS = [
 const MAX_SUBS_PER_TICKET = 5;
 
 let publicKey = '';
+let privateKey = '';
 let wired = false;
 // Pengirim dapat diganti (untuk pengujian tanpa jaringan).
-let sender = (sub, payload) => webpush.sendNotification(sub, payload, { TTL: 3600, urgency: 'high' });
+// Subjek VAPID: Apple (Safari) menolak subjek yang bukan kontak sah, jadi pakai VAPID_SUBJECT bila diset, lalu alamat dasar
+// https:// dari pengaturan, dan terakhir mailto: bawaan. Dihitung per kirim agar perubahan pengaturan langsung berlaku.
+export function vapidSubject() {
+  if (process.env.VAPID_SUBJECT) return process.env.VAPID_SUBJECT;
+  const base = String(getSettings().public_base_url || '').trim().replace(/\/+$/, '');
+  if (/^https:\/\//i.test(base)) return base;
+  return 'mailto:admin@papan.local';
+}
+let sender = (sub, payload) => webpush.sendNotification(sub, payload, { TTL: 3600, urgency: 'high', vapidDetails: { subject: vapidSubject(), publicKey, privateKey } });
 export function setSender(fn) {
   sender = fn;
 }
@@ -34,6 +43,7 @@ export function init() {
     setSecret('vapid_private', priv);
   }
   publicKey = pub;
+  privateKey = priv;
   // Subjek VAPID sebaiknya berupa mailto: atau https: milik instansi (beberapa layanan push memeriksanya).
   webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@papan.local', pub, priv);
 
@@ -102,7 +112,7 @@ async function deliver(row, payload) {
     if (e && (e.statusCode === 404 || e.statusCode === 410)) {
       db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(row.id);
     } else {
-      console.warn('[papan] push gagal:', (e && (e.statusCode || e.message)) || e);
+      console.warn('[papan] push gagal:', (e && e.statusCode) || '', (e && e.message) || e, e && e.body ? String(e.body).slice(0, 200) : '', '(endpoint ' + (row.endpoint.match(/^https?:\/\/[^/]+/) || [''])[0] + ')');
     }
     return false;
   }
