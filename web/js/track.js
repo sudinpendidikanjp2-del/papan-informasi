@@ -20,7 +20,13 @@ import './common.js';
   $('missIc').innerHTML = P.icon('ticket');
   $('enable').innerHTML = P.icon('bell') + 'Aktifkan peringatan';
 
+  let pushErr = '';
+
   // ---------- Dukungan perangkat ----------
+  // iPhone/iPad: Safari hanya menyediakan push untuk web app yang sudah ditambahkan ke Layar Utama (iOS/iPadOS 16.4+).
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  const needsInstall = isIOS && !isStandalone;
   const canPush = () =>
     window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
@@ -103,9 +109,10 @@ import './common.js';
     if (pushOn) pushDesc = 'Aktif. Peringatan tetap datang walau halaman ditutup.';
     else if (!pushCfg.enabled) pushDesc = 'Dimatikan oleh admin.';
     else if (!window.isSecureContext) pushDesc = 'Tidak tersedia: situs ini dibuka lewat HTTP. Notifikasi push butuh HTTPS.';
+    else if (needsInstall) pushDesc = 'Di iPhone/iPad, ketuk tombol Bagikan lalu "Tambahkan ke Layar Utama", buka nomor ini dari ikon yang muncul, lalu ketuk Aktifkan peringatan. Butuh iOS/iPadOS 16.4 atau lebih baru.';
     else if (!canPush()) pushDesc = 'Browser ini tidak mendukung notifikasi push.';
     else if (typeof Notification !== 'undefined' && Notification.permission === 'denied') pushDesc = 'Diblokir di pengaturan browser. Izinkan notifikasi untuk situs ini.';
-    else pushDesc = 'Belum aktif. Ketuk tombol di bawah.';
+    else pushDesc = pushErr ? 'Gagal diaktifkan: ' + pushErr : 'Belum aktif. Ketuk tombol di bawah.';
     rows.push(['push', pushOn, 'Notifikasi saat halaman ditutup', pushDesc]);
     $('alertStates').innerHTML = rows.map(([, on, t, d]) =>
       '<div class="state ' + (on ? 'on' : 'off') + '">' + P.icon(on ? 'check' : 'x') + '<div><div class="t">' + t + '</div><div class="d">' + d + '</div></div></div>').join('');
@@ -174,7 +181,8 @@ import './common.js';
         const perm = await Notification.requestPermission();
         if (perm === 'granted') await subscribePush();
       } catch (e) {
-        P.toast('Notifikasi push gagal diaktifkan');
+        pushErr = (e && e.message) || 'tidak diketahui';
+        P.toast('Notifikasi push gagal diaktifkan: ' + pushErr);
       }
     }
     renderAlertStates();

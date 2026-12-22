@@ -412,3 +412,14 @@ button, .btn, a, select, label.switch, .tabs-u button { touch-action: manipulati
 .rcpt .l { white-space: pre-wrap; word-break: break-word; }
 .rcpt .qr { display: block; }
 @media (max-width: 720px) { .tpl-b { grid-template-columns: 1fr; } }
+
+/* Pantau (admin) */
+.live-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 14px; }
+.live-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.live-num { font-size: 40px; font-weight: 800; line-height: 1.1; margin: 8px 0; color: var(--blue-600, #2f6df0); }
+.live-num.idle { color: var(--muted, #8793a8); }
+.live-skip, .live-wait { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.live-skip .k { color: var(--muted, #8793a8); font-weight: 600; }
+.live-cams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 14px; }
+.live-cam img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #0b1220; border-radius: 10px; display: block; }
+.live-cam-off { padding: 24px 8px; color: var(--muted, #8793a8); font-size: 14px; }

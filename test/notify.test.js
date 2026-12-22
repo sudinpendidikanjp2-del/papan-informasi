@@ -177,3 +177,22 @@ describe('pengaturan notifikasi dan QR', () => {
     assert.equal(code(() => svc.ticketStatus('zzz')), 404);
   });
 });
+
+describe('Safari/iOS: manifest dan subjek VAPID', () => {
+  it('subjek VAPID: env > alamat dasar https > mailto bawaan', async () => {
+    const n = notify;
+    const old = process.env.VAPID_SUBJECT;
+    delete process.env.VAPID_SUBJECT;
+    const set = (v) => db.prepare("INSERT INTO settings (key, value) VALUES ('public_base_url', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(v);
+    set('');
+    assert.equal(n.vapidSubject(), 'mailto:admin@papan.local');
+    set('http://192.168.1.10:3000');
+    assert.equal(n.vapidSubject(), 'mailto:admin@papan.local', 'http bukan subjek sah');
+    set('https://antrian.contoh.go.id/');
+    assert.equal(n.vapidSubject(), 'https://antrian.contoh.go.id');
+    process.env.VAPID_SUBJECT = 'mailto:ops@contoh.go.id';
+    assert.equal(n.vapidSubject(), 'mailto:ops@contoh.go.id');
+    if (old === undefined) delete process.env.VAPID_SUBJECT; else process.env.VAPID_SUBJECT = old;
+    set('');
+  });
+});

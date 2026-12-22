@@ -361,7 +361,98 @@ function setStatus(counterId, from, to, extra = '') {
 
 // Memanggil nomor berarti langsung melayani: tidak ada langkah "mulai layani" terpisah.
 export const finish = (counterId) => setStatus(counterId, null, 'done', ', done_at = ?');
-export const skip = (counterId) => setStatus(counterId, null, 'skipped');
+export function skip(counterId) {
+  const cur = currentFor(counterId);
+  if (!cur) throw new HttpError(404, 'Tidak ada antrian yang dipanggil');
+  return tx(() => {
+    db.prepare('INSERT INTO ticket_skips (ticket_id, counter_id, at) VALUES (?, ?, ?)').run(cur.id, counterId, Date.now());
+    return setStatus(counterId, null, 'skipped');
+  });
+}
+
+// Nomor yang pernah dilewati di sebuah meja hari ini (termasuk yang sudah dipanggil kembali), terbaru dulu.
+export function skippedFor(counterId) {
+  return db
+    .prepare(
+      `SELECT t.id, t.number, t.status, t.priority, cat.prefix, COUNT(s.id) AS times, MAX(s.at) AS lastAt
+         FROM ticket_skips s
+         JOIN tickets t ON t.id = s.ticket_id
+         JOIN categories cat ON cat.id = t.category_id
+        WHERE s.counter_id = ? AND t.day = ?
+        GROUP BY t.id ORDER BY lastAt DESC`
+    )
+    .all(counterId, today())
+    .map((r) => ({
+      ticketId: r.id, label: labelOf(r.prefix, r.number), status: r.status, priority: !!r.priority,
+      times: r.times, lastAt: r.lastAt, recallable: r.status === 'skipped',
+    }));
+}
+
+// Memanggil kembali nomor yang pernah dilewati di meja ini. Meja harus kosong; nomor langsung dilayani dan diumumkan.
+export function recallSkipped(counterId, ticketId, userId = null) {
+  const c = counterById(counterId);
+  if (!c || !c.active) throw new HttpError(404, 'Meja tidak ditemukan');
+  if (currentFor(c.id)) throw new HttpError(409, 'Selesaikan atau lewati antrian yang sedang dilayani');
+  const t = db
+    .prepare(
+      `SELECT t.*, cat.prefix FROM tickets t JOIN categories cat ON cat.id = t.category_id
+        WHERE t.id = ? AND t.day = ? AND EXISTS (SELECT 1 FROM ticket_skips s WHERE s.ticket_id = t.id AND s.counter_id = ?)`
+    )
+    .get(Number(ticketId), today(), c.id);
+  if (!t) throw new HttpError(404, 'Nomor itu tidak ada di daftar dilewati meja ini');
+  if (t.status !== 'skipped') throw new HttpError(409, 'Nomor itu sudah tidak berstatus dilewati');
+  const now = Date.now();
+  db.prepare("UPDATE tickets SET status = 'serving', served_by = ?, served_user_id = ?, called_at = ?, done_at = NULL WHERE id = ?").run(c.id, userId, now, t.id);
+  touch(t.category_id);
+  const payload = { label: labelOf(t.prefix, t.number), counter: c.name, categoryId: t.category_id, priority: !!t.priority, ticketId: t.id };
+  bus.emit('queue');
+  bus.emit('call', payload);
+  return payload;
+}
+
+// Tampilan langsung untuk admin: antrian menunggu per kategori, meja beserta nomor yang dilayani dan daftar dilewati.
+export function adminLive() {
+  const day = today();
+  const waitingRows = db
+    .prepare(
+      `SELECT t.id, t.number, t.priority, t.created_at AS createdAt, t.category_id AS categoryId, cat.prefix, dc.name AS dedicated
+         FROM tickets t JOIN categories cat ON cat.id = t.category_id LEFT JOIN counters dc ON dc.id = t.counter_id
+        WHERE t.day = ? AND t.status = 'waiting' ORDER BY t.priority DESC, t.created_at, t.id`
+    )
+    .all(day);
+  const categories = db.prepare('SELECT id, name, prefix FROM categories ORDER BY sort, id').all().map((c) => ({
+    ...c,
+    waiting: waitingRows.filter((w) => w.categoryId === c.id).map((w) => ({ label: labelOf(w.prefix, w.number), priority: !!w.priority, createdAt: w.createdAt, dedicatedTo: w.dedicated })),
+  }));
+  const counters = db
+    .prepare('SELECT c.id, c.name, c.category_id AS categoryId, cat.name AS categoryName FROM counters c LEFT JOIN categories cat ON cat.id = c.category_id WHERE c.active = 1 ORDER BY c.name')
+    .all()
+    .map((c) => {
+      const cur = currentFor(c.id);
+      const online = db.prepare('SELECT u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.counter_id = ? AND s.expires_at > ? LIMIT 1').get(c.id, Date.now());
+      return { ...c, current: cur ? { label: cur.label, calledAt: cur.calledAt, priority: cur.priority } : null, staff: online ? online.name : null, skipped: skippedFor(c.id) };
+    });
+  return { day, categories, counters, totals: { waiting: waitingRows.length, serving: counters.filter((c) => c.current).length } };
+}
+
+// Reset paksa nomor antrian hari ini (semua kategori atau satu kategori): nomor mulai lagi dari 1.
+// Antrian hari ini dipindahkan ke arsip (day diberi akhiran) sehingga tidak tampil lagi dan tidak masuk laporan hari ini;
+// nomor yang sedang dilayani ditutup sebagai dilewati agar meja bebas. Pengunjung yang masih memegang nomor lama melihat "kedaluwarsa".
+export function resetQueue(categoryId = null) {
+  const day = today();
+  if (categoryId != null && !categoryById(categoryId)) throw new HttpError(404, 'Kategori tidak ditemukan');
+  const where = categoryId != null ? 'day = ? AND category_id = ?' : 'day = ?';
+  const args = categoryId != null ? [day, categoryId] : [day];
+  const n = tx(() => {
+    db.prepare(`UPDATE tickets SET status = 'skipped' WHERE status IN ('serving', 'called') AND ${where}`).run(...args);
+    const stamp = Date.now();
+    return Number(db.prepare(`UPDATE tickets SET day = day || '~reset' || ? WHERE ${where}`).run(stamp, ...args).changes);
+  });
+  if (categoryId != null) touch(categoryId);
+  else for (const c of db.prepare('SELECT id FROM categories').all()) touch(c.id);
+  bus.emit('queue');
+  return { ok: true, archived: n };
+}
 
 // ---------- Snapshot untuk layar ----------
 

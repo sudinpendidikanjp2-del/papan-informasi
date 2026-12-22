@@ -42,6 +42,7 @@ const MIME = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -233,13 +234,19 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/auth/history') return send(res, 200, svc.historyFor(requireSession(req).userId));
 
   // Meja: pegawai hanya di mejanya sendiri, admin di meja mana pun.
-  const counterAction = p.match(/^\/api\/counter\/(\d+)\/(next|recall|done|skip|ticket|transfer)$/);
+  const skList = p.match(/^\/api\/counter\/(\d+)\/skipped$/);
+  if (m === 'GET' && skList) {
+    auth.assertCounterAccess(requireSession(req), Number(skList[1]));
+    return send(res, 200, svc.skippedFor(Number(skList[1])));
+  }
+  const counterAction = p.match(/^\/api\/counter\/(\d+)\/(next|recall|done|skip|ticket|transfer|recall-skipped)$/);
   if (m === 'POST' && counterAction) {
     const session = requireSession(req);
     const id = Number(counterAction[1]);
     auth.assertCounterAccess(session, id);
     const action = counterAction[2];
     if (action === 'ticket') return send(res, 201, svc.createTicketAtCounter(id, await readJson(req)));
+    if (action === 'recall-skipped') return send(res, 200, svc.recallSkipped(id, Number((await readJson(req)).ticketId), session.userId));
     if (action === 'transfer') return send(res, 200, svc.transfer(id, await readJson(req)));
     const actions = {
       next: () => svc.callNext(id, session.userId),
@@ -368,6 +375,14 @@ async function adminApi(req, res, url, session) {
   if (m === 'GET' && p === '/api/admin/cameras') return send(res, 200, cameras.list());
   if (m === 'POST' && p === '/api/admin/cameras') return send(res, 201, cameras.save(null, await readJson(req)));
   if (m === 'GET' && p === '/api/admin/cameras/devices') return send(res, 200, { devices: cameras.devices(), ffmpeg: media.ffmpegAvailable });
+  if (m === 'GET' && p === '/api/admin/queue-live') return send(res, 200, svc.adminLive());
+  if (m === 'POST' && p === '/api/admin/queue/reset') {
+    const b = await readJson(req);
+    if (b.confirm !== true) throw new HttpError(400, 'Reset harus dikonfirmasi');
+    const r = svc.resetQueue(b.categoryId ? Number(b.categoryId) : null);
+    audit('queue_reset', { by: session.username, categoryId: b.categoryId || 'semua', archived: r.archived });
+    return send(res, 200, r);
+  }
   if (m === 'GET' && p === '/api/admin/printers') return send(res, 200, printer.list());
   if (m === 'POST' && p === '/api/admin/printers') return send(res, 201, printer.save(null, await readJson(req)));
   if (m === 'GET' && p === '/api/admin/printers/devices') return send(res, 200, { devices: printer.devices() });
