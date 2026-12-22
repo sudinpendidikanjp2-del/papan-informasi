@@ -189,6 +189,8 @@
     .camwin[data-pos="tr"] { right: 1.5rem; top: 7.4rem; } /* di bawah header agar nama instansi dan jam tetap terlihat */
     .camwin[data-pos="tl"] { left: 1.5rem; top: 7.4rem; }
     .camwin.hidden { display: none; }
+    /* Layar papan-informasi-saja: CCTV mengikuti daftar informasi, tampil hanya saat daftar terbuka (kursor/sentuhan aktif). */
+    body.info-only:not(.browsing) .camwin { display: none; }
     .camhead { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .35rem .5rem .35rem .8rem; color: #fff; font-size: .85rem; font-weight: 700; }
     .camttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .camall, .camfs1, .camfs-btn { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; border: 0; cursor: pointer; color: #fff; background: rgba(255,255,255,.16); font: inherit; touch-action: manipulation; }
@@ -293,6 +295,7 @@
 
       /* Jendela kamera di ponsel: kotak selebar konten di bawah panggung, bukan jendela mengambang. */
       .camwin, .camwin[data-size] { --w: 100%; position: relative; inset: auto; width: 100%; margin-top: .8rem; z-index: auto; }
+      body.info-only:not(.browsing) .camwin:not(.hidden) { display: flex; } /* ponsel: daftar informasi selalu tampil di bawahnya */
       .camwin:not([data-n="1"]) .camgrid { max-height: 60vw; }
       .camfs-all { gap: .4rem; }
       .camfs-body { padding: 0 .6rem .6rem; }

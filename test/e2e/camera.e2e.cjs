@@ -214,6 +214,21 @@ const dev = (name, extra = {}) => { const { defaultBrowserType, ...d } = devices
   ok(rNames.length === 4 && !rNames.includes('Khusus C'), `papan tanpa slug: hanya kamera tanpa batasan layar (${rNames.join(', ')})`);
   await ctxR.close();
 
+  // ---------- Layar papan-informasi-saja: CCTV mengikuti daftar informasi di kiri ----------
+  await call('post', '/api/admin/screens', { name: 'Info', slug: 'info', showQueue: false, resumeSeconds: 5 });
+  const ctxI = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  const inf = await ctxI.newPage(); watch(inf, 'info');
+  await inf.goto(B + '/layar/info?sound=on');
+  await inf.waitForSelector('#camwin .camtile', { state: 'attached' });
+  const vis = () => inf.evaluate(() => getComputedStyle(document.getElementById('camwin')).display !== 'none');
+  ok(!(await vis()), 'layar info: CCTV tersembunyi selama daftar informasi tersembunyi');
+  await inf.mouse.move(300, 300); await inf.mouse.move(420, 380);
+  await inf.waitForFunction(() => document.getElementById('browse').classList.contains('open'));
+  ok(await vis(), 'layar info: CCTV tampil bersama daftar informasi saat kursor bergerak');
+  await inf.waitForFunction(() => !document.getElementById('browse').classList.contains('open'), null, { timeout: 15000 });
+  ok(!(await vis()), 'layar info: CCTV ikut hilang setelah daftar tersembunyi lagi');
+  await ctxI.close();
+
   // Kamera putus: petak menampilkan pesan, lalu pulih sendiri
   up = false; for (const r of conns) r.destroy();
   await d.waitForFunction(() => [...document.querySelectorAll('#camwin .camoff')].some((e) => !e.classList.contains('hidden')), null, { timeout: 25000 });
