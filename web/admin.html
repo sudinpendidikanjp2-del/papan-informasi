@@ -80,6 +80,7 @@
       <button class="nav-item" data-page="printers"><span data-ic="printer"></span>Printer</button>
 
       <div class="nav-label">Antrian</div>
+      <button class="nav-item" data-page="live"><span data-ic="monitor"></span>Pantau</button>
       <button class="nav-item" data-page="queue"><span data-ic="list"></span>Kategori &amp; meja</button>
       <button class="nav-item" data-page="users"><span data-ic="users"></span>Pegawai</button>
       <button class="nav-item" data-page="report"><span data-ic="chart"></span>Laporan</button>
@@ -163,6 +164,21 @@
             </table>
           </div>
           <p class="hint" style="margin-top:12px">Alamat <b>/</b> tanpa parameter menampilkan semua antrian dan hanya konten bersama.</p>
+        </section>
+
+        <!-- ===== PANTAU: antrian langsung + kamera ===== -->
+        <section class="page" id="page-live">
+          <div class="page-head">
+            <div><h1>Pantau</h1><p>Antrian dan kamera secara langsung, diperbarui otomatis.</p></div>
+            <button class="btn btn-danger" id="resetQueue"><span data-ic="x"></span>Reset nomor antrian</button>
+          </div>
+          <div class="kpis" id="liveKpis"></div>
+          <div class="section-title">Meja</div>
+          <div class="live-grid" id="liveCounters"></div>
+          <div class="section-title" style="margin-top:22px">Menunggu per kategori</div>
+          <div class="live-grid" id="liveCats"></div>
+          <div class="section-title" style="margin-top:22px">Kamera <span class="muted" id="liveCamHint" style="text-transform:none;letter-spacing:0;font-weight:400"></span></div>
+          <div class="live-cams" id="liveCams"></div>
         </section>
 
         <!-- ===== KAMERA ===== -->

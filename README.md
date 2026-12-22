@@ -122,6 +122,18 @@ Keamanan: password disimpan sebagai hash scrypt; sesi memakai cookie `HttpOnly` 
 
 Nomor prioritas (lansia, ibu hamil, penyandang disabilitas) dilayani lebih dulu di dalam kategorinya dan ditandai bintang di papan, panel meja, dan slip. Tombol prioritas di kiosk **mati secara bawaan** karena kiosk publik bisa disalahgunakan; aktifkan di Pengaturan bila ada petugas yang mengawasi. Operator selalu bisa membuat nomor prioritas dari panel meja.
 
+### Nomor dilewati dan panggil kembali
+
+"Lewati" menutup nomor yang tidak hadir. Setiap meja menyimpan daftar nomor yang pernah ia lewati hari ini (tab **Dilewati** di panel meja, dengan lencana jumlah yang belum dipanggil kembali). Tombol **Panggil** di daftar itu memanggil nomor tersebut lagi: langsung dilayani dan diumumkan seperti panggilan biasa. Syaratnya meja sedang kosong, nomor masih berstatus dilewati, dan nomor itu memang dilewati oleh meja yang sama. Nomor yang dilewati lebih dari sekali dicatat jumlahnya.
+
+### Reset paksa nomor antrian
+
+Admin dapat mereset nomor antrian dari halaman **Pantau** (semua kategori atau satu kategori). Antrian hari ini diarsipkan (hilang dari papan, panel, dan laporan hari ini), nomor yang sedang dilayani ditutup, dan penomoran mulai lagi dari 1. Tindakan ini tidak dapat dibatalkan dan dicatat di log audit; pengunjung yang masih memegang nomor lama melihat nomornya kedaluwarsa.
+
+### Pantau di admin
+
+Halaman **Pantau** menampilkan secara langsung: jumlah menunggu dan dilayani, tiap meja (petugas, nomor yang dilayani, daftar dilewati), nomor yang menunggu per kategori, dan semua kamera aktif (bidikan tunggal bergantian; kamera USB di perangkat layar tidak dapat dipantau dari admin). Diperbarui otomatis.
+
 ### Pindah antrian
 
 Saat memegang sebuah nomor, pegawai dapat memindahkannya dengan dua cara (kartu *Pindahkan antrian* di panel meja):

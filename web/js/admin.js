@@ -15,7 +15,7 @@ import * as bp from './printer-browser.js';
   const PER_PAGE = 8;
 
   const PAGES = {
-    dashboard: 'Dasbor', content: 'Konten', screens: 'Layar', cameras: 'Kamera', printers: 'Printer', queue: 'Kategori & meja',
+    dashboard: 'Dasbor', content: 'Konten', screens: 'Layar', live: 'Pantau', cameras: 'Kamera', printers: 'Printer', queue: 'Kategori & meja',
     users: 'Pegawai', report: 'Laporan', settings: 'Pengaturan',
   };
   const TYPE = { text: ['Teks', 'list'], image: ['Gambar', 'image'], video: ['Video', 'play'], pdf: ['PDF', 'file'], youtube: ['YouTube', 'youtube'] };
@@ -171,6 +171,7 @@ import * as bp from './printer-browser.js';
     closeDrawer();
     if (page === 'dashboard') loadSummary().catch(() => {});
     if (page === 'report') loadReport().catch(() => {});
+    if (page === 'live') startLive(); else stopLive();
     window.scrollTo(0, 0);
   }
   document.querySelectorAll('.nav-item[data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
@@ -1297,6 +1298,82 @@ import * as bp from './printer-browser.js';
     ).join('') || '<tr><td colspan="4" class="empty">Belum ada antrian yang dilayani hari ini</td></tr>';
   }
   $('reloadReport').addEventListener('click', () => loadReport().catch(() => {}));
+
+  // ---------- Pantau: antrian langsung, kamera, reset paksa ----------
+
+  let liveTimer = null;
+  let liveCamTimer = null;
+  let liveBusy = false;
+  const HHMM = (ms) => (ms ? P.fmtTime(ms, (summary && summary.timezone) || 'Asia/Jakarta').slice(0, 5) : '');
+
+  async function loadLive() {
+    if (liveBusy) return;
+    liveBusy = true;
+    try {
+      const d = await P.api('/api/admin/queue-live');
+      $('liveKpis').innerHTML =
+        '<div class="kpi"><div class="top"><span>Menunggu</span>' + I.svg('ticket') + '</div><div class="val num">' + d.totals.waiting + '</div></div>' +
+        '<div class="kpi"><div class="top"><span>Sedang dilayani</span>' + I.svg('users') + '</div><div class="val num">' + d.totals.serving + '</div></div>';
+      $('liveCounters').innerHTML = d.counters.map((c) => {
+        const skip = c.skipped.filter((x) => x.recallable);
+        return '<div class="card live-ctr"><div class="live-h"><b>' + esc(c.name) + '</b><span class="pill ' + (c.staff ? 'ok' : 'off') + '">' + (c.staff ? esc(c.staff) : 'Tidak ada petugas') + '</span></div>' +
+          '<div class="s muted">' + esc(c.categoryName || 'Tanpa kategori') + '</div>' +
+          '<div class="live-num num' + (c.current ? '' : ' idle') + '">' + (c.current ? esc(c.current.label) : '—') + '</div>' +
+          '<div class="live-skip"><span class="k">Dilewati (' + c.skipped.length + ')</span> ' +
+          (c.skipped.length ? c.skipped.map((x) => '<span class="pill ' + (x.recallable ? 'warn' : 'off') + '" title="' + (x.recallable ? 'Belum dipanggil kembali' : x.status) + ' · ' + x.times + '×">' + esc(x.label) + '</span>').join(' ') : '<span class="muted">tidak ada</span>') + '</div>' +
+          (skip.length ? '' : '') + '</div>';
+      }).join('') || '<div class="empty">Belum ada meja aktif.</div>';
+      $('liveCats').innerHTML = d.categories.map((k) =>
+        '<div class="card"><div class="live-h"><b>' + esc(k.name) + ' <span class="muted">(' + esc(k.prefix) + ')</span></b><span class="pill">' + k.waiting.length + ' menunggu</span></div>' +
+        '<div class="live-wait">' + (k.waiting.length ? k.waiting.slice(0, 30).map((w) => '<span class="pill ' + (w.priority ? 'hi' : '') + '" title="' + (w.dedicatedTo ? 'Khusus ' + esc(w.dedicatedTo) + ' · ' : '') + HHMM(w.createdAt) + '">' + esc(w.label) + '</span>').join(' ') + (k.waiting.length > 30 ? ' <span class="muted">+' + (k.waiting.length - 30) + '</span>' : '') : '<span class="muted">Tidak ada antrian</span>') + '</div></div>').join('');
+    } catch (e) { /* 401 ditangani call() lain; abaikan galat sesaat */ } finally { liveBusy = false; }
+  }
+
+  // Kamera: bidikan tunggal bergantian (hemat beban), hanya yang dapat dipratinjau dari server.
+  function renderLiveCams() {
+    const list = cameras.filter((c) => c.active);
+    $('liveCamHint').textContent = list.length ? '' : '(belum ada kamera aktif)';
+    $('liveCams').innerHTML = list.map((c) =>
+      c.kind === 'browser'
+        ? '<div class="card live-cam"><div class="live-h"><b>' + esc(c.name) + '</b></div><div class="live-cam-off">Kamera USB di perangkat layar tidak dapat dipantau dari admin.</div></div>'
+        : '<div class="card live-cam"><div class="live-h"><b>' + esc(c.name) + '</b><button class="btn btn-ghost btn-sm" data-camfs="' + c.id + '" aria-label="Layar penuh ' + esc(c.name) + '">' + I.svg('expand') + '</button></div>' +
+          '<img alt="' + esc(c.name) + '" data-cam="' + c.id + '"></div>').join('');
+    tickLiveCams();
+  }
+  function tickLiveCams() {
+    document.querySelectorAll('#liveCams img[data-cam]').forEach((img) => { img.src = '/api/camera/' + img.dataset.cam + '/frame?t=' + Date.now(); });
+  }
+  $('liveCams').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-camfs]');
+    if (!b) return;
+    const img = b.closest('.live-cam').querySelector('img');
+    if (img && img.requestFullscreen) img.requestFullscreen().catch(() => {});
+  });
+
+  function startLive() {
+    stopLive();
+    loadLive();
+    call('/api/admin/cameras').then((l) => { if (l) { cameras = l; if (page === 'live') renderLiveCams(); } });
+    liveTimer = setInterval(loadLive, 5000);
+    liveCamTimer = setInterval(tickLiveCams, 2500);
+  }
+  function stopLive() { clearInterval(liveTimer); clearInterval(liveCamTimer); liveTimer = liveCamTimer = null; }
+
+  $('resetQueue').addEventListener('click', async () => {
+    const opts = categories.map((k) => k.prefix + ' = ' + k.name).join(', ');
+    const ans = prompt('Reset paksa: nomor antrian hari ini diarsipkan dan penomoran mulai lagi dari 1; nomor yang sedang dilayani ditutup.\n\nKetik SEMUA untuk semua kategori, atau awalan kategori (' + opts + ').');
+    if (ans == null) return;
+    const v = ans.trim().toUpperCase();
+    let categoryId = null;
+    if (v !== 'SEMUA') {
+      const k = categories.find((x) => String(x.prefix).toUpperCase() === v);
+      if (!k) { P.toast('Tidak dikenali. Ketik SEMUA atau awalan kategori.'); return; }
+      categoryId = k.id;
+    }
+    const r = await call('/api/admin/queue/reset', { method: 'POST', body: { confirm: true, categoryId } });
+    if (r) { P.toast('Antrian direset (' + r.archived + ' nomor diarsipkan)'); loadLive(); loadSummary().catch(() => {}); }
+  });
+  P.connectWS((msg) => { if (page === 'live' && msg.type === 'queue') loadLive(); });
 
   // ---------- Init ----------
 

@@ -38,9 +38,12 @@
     .item .meta { font-size: 13px; color: var(--muted); }
 
     .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--surface); border-top: 1px solid var(--line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
-    .nav .in { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .nav .in { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
     .nav button { all: unset; box-sizing: border-box; min-height: 44px; cursor: pointer; display: grid; justify-items: center; gap: 3px; padding: 8px 4px; border-radius: 12px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+    .nav button { position: relative; }
     .nav button .ic { width: 22px; height: 22px; }
+    .nav-badge { position: absolute; top: 2px; right: calc(50% - 26px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--yellow, #ffc52e); color: #1b2a4a; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+    .nav-badge.hidden { display: none; }
     .nav button.on { color: var(--blue-600); background: var(--blue-50); }
     .nav button:focus-visible { outline: 2px solid var(--blue); }
     .tabpane.hidden { display: none; }
@@ -175,6 +178,15 @@
         </div>
       </section>
 
+      <!-- Tab Dilewati -->
+      <section class="tabpane stack hidden" id="pane-skip">
+        <div class="card">
+          <div class="card-title">Dilewati di meja ini <span class="pill" id="skipCount">0</span></div>
+          <p class="hint" style="margin:0 0 10px">Nomor yang pernah Anda lewati hari ini. Panggil kembali bila pengunjung akhirnya datang. Meja harus kosong (selesaikan atau lewati nomor yang sedang dilayani).</p>
+          <div id="skipList"></div>
+        </div>
+      </section>
+
       <!-- Tab Riwayat -->
       <section class="tabpane stack hidden" id="pane-hist">
         <div class="card">
@@ -188,6 +200,7 @@
       <div class="in">
         <button class="on" data-tab="panel" id="nav-panel"></button>
         <button data-tab="new" id="nav-new"></button>
+        <button data-tab="skip" id="nav-skip"></button>
         <button data-tab="hist" id="nav-hist"></button>
       </div>
     </nav>

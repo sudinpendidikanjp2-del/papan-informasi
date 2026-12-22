@@ -229,6 +229,17 @@ if (db.prepare('SELECT 1 FROM screens WHERE camera_id IS NOT NULL').get()) {
   db.exec('UPDATE screens SET camera_id = NULL');
 }
 
+// Riwayat nomor yang dilewati per meja (sebuah nomor dapat dilewati lebih dari sekali, lalu dipanggil kembali).
+db.exec(`
+CREATE TABLE IF NOT EXISTS ticket_skips (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id  INTEGER NOT NULL REFERENCES tickets(id)  ON DELETE CASCADE,
+  counter_id INTEGER NOT NULL REFERENCES counters(id) ON DELETE CASCADE,
+  at         INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_skips_counter ON ticket_skips (counter_id, ticket_id);
+`);
+
 const ticketCols = db.prepare('PRAGMA table_info(tickets)').all().map((c) => c.name);
 if (!ticketCols.includes('served_user_id')) {
   db.exec('ALTER TABLE tickets ADD COLUMN served_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');

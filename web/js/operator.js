@@ -24,6 +24,7 @@ import './common.js';
   $('newBtn').innerHTML = P.icon('ticket') + 'Buat nomor';
   $('nav-panel').innerHTML = P.icon('monitor') + 'Panel';
   $('nav-new').innerHTML = P.icon('ticket') + 'Buat nomor';
+  $('nav-skip').innerHTML = P.icon('swap') + 'Dilewati<span class="nav-badge hidden" id="skipBadge"></span>';
   $('nav-hist').innerHTML = P.icon('history') + 'Riwayat';
 
   function show(view) {
@@ -32,11 +33,12 @@ import './common.js';
 
   function showTab(name) {
     tab = name;
-    for (const t of ['panel', 'new', 'hist']) {
+    for (const t of ['panel', 'new', 'skip', 'hist']) {
       $('pane-' + t).classList.toggle('hidden', t !== name);
       $('nav-' + t).classList.toggle('on', t === name);
     }
     if (name === 'hist') loadHistory();
+    if (name === 'skip') loadSkipped();
   }
   document.querySelectorAll('.nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
@@ -134,6 +136,7 @@ import './common.js';
   async function loadState() {
     state = await P.api('/api/state');
     render();
+    loadSkipped().catch(() => {});
   }
 
   const myCounter = () => state && user && state.counters.find((c) => c.id === user.counterId);
@@ -271,6 +274,38 @@ import './common.js';
     $('newResult').classList.remove('hidden');
     $('newPrio').checked = false;
     $('newDed').checked = false;
+  });
+
+  // ----- Dilewati: nomor yang pernah dilewati di meja ini, dapat dipanggil kembali -----
+  async function loadSkipped() {
+    const me = myCounter();
+    if (!me) return;
+    let rows;
+    try { rows = await P.api('/api/counter/' + me.id + '/skipped'); } catch (e) { if (e.status === 401) route(); return; }
+    const open = rows.filter((r) => r.recallable);
+    $('skipCount').textContent = rows.length;
+    const badge = $('skipBadge');
+    badge.textContent = open.length;
+    badge.classList.toggle('hidden', !open.length);
+    const busy = !!me.current;
+    $('skipList').innerHTML = rows.length
+      ? rows.map((r) => {
+          const t = r.lastAt ? P.fmtTime(r.lastAt, tzName).slice(0, 5) : '';
+          const st = r.recallable ? ['warn', 'Dilewati'] : (STATUS[r.status] || ['off', r.status]);
+          return '<div class="item"><div><div class="lb">' + P.esc(r.label) + (r.priority ? ' ' + P.icon('star') : '') + '</div>' +
+            '<div class="meta">Dilewati ' + r.times + '×' + (t ? ' · terakhir ' + t : '') + '</div></div>' +
+            (r.recallable
+              ? '<button class="btn btn-sm" data-recall="' + r.ticketId + '"' + (busy ? ' disabled title="Selesaikan nomor yang sedang dilayani lebih dulu"' : '') + '>' + P.icon('bell') + 'Panggil</button>'
+              : '<span class="pill ' + st[0] + '">' + (r.status === 'serving' ? 'Sedang dilayani' : r.status === 'done' ? 'Sudah selesai' : st[1]) + '</span>') +
+            '</div>';
+        }).join('')
+      : '<div class="empty">Belum ada nomor yang dilewati hari ini.</div>';
+  }
+  $('skipList').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-recall]');
+    if (!b) return;
+    const r = await act('recall-skipped', { ticketId: Number(b.dataset.recall) });
+    if (r) { P.toast('Memanggil ' + r.label); showTab('panel'); }
   });
 
   // ----- Riwayat -----
