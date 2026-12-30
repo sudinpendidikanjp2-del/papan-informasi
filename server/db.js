@@ -193,6 +193,9 @@ db.exec("UPDATE tickets SET status = 'serving' WHERE status = 'called'");
   const screenCols = db.prepare('PRAGMA table_info(screens)').all().map((c) => c.name);
   if (!screenCols.includes('show_queue')) db.exec('ALTER TABLE screens ADD COLUMN show_queue INTEGER NOT NULL DEFAULT 1');
   if (!screenCols.includes('resume_seconds')) db.exec('ALTER TABLE screens ADD COLUMN resume_seconds INTEGER');
+  // Suara video: video konten/YouTube dan video screensaver. Bawaan mati (browser menahan audio tanpa interaksi/flag autoplay).
+  if (!screenCols.includes('video_sound')) db.exec('ALTER TABLE screens ADD COLUMN video_sound INTEGER NOT NULL DEFAULT 0');
+  if (!screenCols.includes('saver_sound')) db.exec('ALTER TABLE screens ADD COLUMN saver_sound INTEGER NOT NULL DEFAULT 0');
 }
 
 // Kamera/CCTV: sumber video untuk jendela kamera di papan. kind: http (MJPEG atau snapshot JPEG), rtsp (diubah ffmpeg),
