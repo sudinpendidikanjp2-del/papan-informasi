@@ -462,7 +462,7 @@ export const DEFAULT_RESUME_SECONDS = 20;
 
 // Mode layar: tampil antrian atau hanya papan informasi, dan jeda sebelum tayangan lanjut setelah pengunjung diam.
 function screenMode(s) {
-  return { showQueue: s.show_queue !== 0, resumeSeconds: s.resume_seconds || DEFAULT_RESUME_SECONDS };
+  return { showQueue: s.show_queue !== 0, resumeSeconds: s.resume_seconds || DEFAULT_RESUME_SECONDS, videoSound: s.video_sound === 1, saverSound: s.saver_sound === 1 };
 }
 
 function screenRow(slug) {
@@ -505,6 +505,9 @@ export function saveScreen(id, b) {
   if (!name) throw new HttpError(400, 'Nama layar wajib diisi');
   const idle = b.idleMinutes === '' || b.idleMinutes == null ? null : Math.max(1, Math.min(120, parseInt(b.idleMinutes, 10) || 3));
   const showQueue = b.showQueue === false || b.showQueue === 0 || b.showQueue === '0' ? 0 : 1;
+  const on = (v) => (v === true || v === 1 || v === '1' ? 1 : 0);
+  const videoSound = on(b.videoSound);
+  const saverSound = on(b.saverSound);
   const resume = b.resumeSeconds === '' || b.resumeSeconds == null ? null : Math.max(5, Math.min(600, parseInt(b.resumeSeconds, 10) || DEFAULT_RESUME_SECONDS));
   const cameraPos = CAMERA_POS.includes(b.cameraPos) ? b.cameraPos : 'br';
   const cameraSize = CAMERA_SIZE.includes(b.cameraSize) ? b.cameraSize : 'md';
@@ -513,10 +516,10 @@ export function saveScreen(id, b) {
     tx(() => {
       let sid = id;
       if (id) {
-        const r = db.prepare('UPDATE screens SET slug = ?, name = ?, idle_minutes = ?, show_queue = ?, resume_seconds = ?, camera_pos = ?, camera_size = ? WHERE id = ?').run(slug, name, idle, showQueue, resume, cameraPos, cameraSize, id);
+        const r = db.prepare('UPDATE screens SET slug = ?, name = ?, idle_minutes = ?, show_queue = ?, resume_seconds = ?, camera_pos = ?, camera_size = ?, video_sound = ?, saver_sound = ? WHERE id = ?').run(slug, name, idle, showQueue, resume, cameraPos, cameraSize, videoSound, saverSound, id);
         if (!r.changes) throw new HttpError(404, 'Layar tidak ditemukan');
       } else {
-        sid = Number(db.prepare('INSERT INTO screens (slug, name, idle_minutes, show_queue, resume_seconds, camera_pos, camera_size) VALUES (?, ?, ?, ?, ?, ?, ?)').run(slug, name, idle, showQueue, resume, cameraPos, cameraSize).lastInsertRowid);
+        sid = Number(db.prepare('INSERT INTO screens (slug, name, idle_minutes, show_queue, resume_seconds, camera_pos, camera_size, video_sound, saver_sound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(slug, name, idle, showQueue, resume, cameraPos, cameraSize, videoSound, saverSound).lastInsertRowid);
       }
       db.prepare('DELETE FROM screen_categories WHERE screen_id = ?').run(sid);
       const ins = db.prepare('INSERT OR IGNORE INTO screen_categories (screen_id, category_id) VALUES (?, ?)');

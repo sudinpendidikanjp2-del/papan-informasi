@@ -12,6 +12,33 @@ import { createCameras } from './cameras.js';
   let playlist = { main: [], screensaver: [] };
   let snap = null;
   let unlocked = false;
+  // Suara video: hanya bila diaktifkan admin per layar, browser sudah mengizinkan audio (ketukan/flag autoplay),
+  // dan tidak sedang ada pengumuman panggilan (suara video dihentikan sementara agar bel dan TTS terdengar).
+  let ducked = false;
+  let duckTimer = null;
+  const audioAllowed = () => unlocked || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+  const soundWanted = (kind) => !!(screenCfg && (kind === 'saver' ? screenCfg.saverSound : screenCfg.videoSound)) && audioAllowed() && !ducked;
+  // Putar dengan suara bila diizinkan; bila browser menolak (autoplay), putar hening agar tayangan tidak macet.
+  function playMedia(v, kind) {
+    v.muted = !soundWanted(kind);
+    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+  }
+  function applyAudio() {
+    const sv = document.querySelector('#slide video');
+    if (sv) sv.muted = !soundWanted('video');
+    const sv2 = document.querySelector('#saver video');
+    if (sv2) sv2.muted = !soundWanted('saver');
+    const pl = cur && cur.player;
+    try {
+      if (pl && pl.mute) { if (soundWanted('video')) { pl.unMute(); pl.setVolume(100); } else pl.mute(); }
+    } catch { /* pemutar belum siap */ }
+  }
+  function duck(ms) {
+    ducked = true;
+    applyAudio();
+    clearTimeout(duckTimer);
+    duckTimer = setTimeout(() => { ducked = false; applyAudio(); }, ms);
+  }
 
   // Layar ini diidentifikasi lewat jalur /layar/<slug>. Tanpa slug (jalur /): semua antrian dan konten bersama.
   const pathSlug = (location.pathname.match(/^\/layar\/([^/]+)\/?$/) || [])[1];
@@ -138,7 +165,7 @@ import { createCameras } from './cameras.js';
       const v = document.createElement('video');
       v.src = it.url;
       v.autoplay = true;
-      v.muted = true;
+      v.muted = !soundWanted('video');
       v.playsInline = true;
       v.controls = false;
       v.addEventListener('ended', () => {
@@ -151,7 +178,7 @@ import { createCameras } from './cameras.js';
       });
       f.appendChild(v);
       slide.appendChild(f);
-      v.play().catch(() => {});
+      playMedia(v, 'video');
       startUnit();
     } else if (it.type === 'pdf') {
       showPdf(it, my);
@@ -252,7 +279,7 @@ import { createCameras } from './cameras.js';
         events: {
           onReady: (e) => {
             if (my !== token) return;
-            e.target.mute();
+            if (soundWanted('video')) e.target.unMute(); else e.target.mute();
             e.target.playVideo();
             cur.loading = false;
             startUnit();
@@ -498,13 +525,13 @@ import { createCameras } from './cameras.js';
       const v = document.createElement('video');
       v.src = it.url;
       v.autoplay = true;
-      v.muted = true;
+      v.muted = !soundWanted('saver');
       v.loop = saverItems.length === 1;
       v.playsInline = true;
       v.addEventListener('ended', nextSaver);
       v.addEventListener('error', () => { saverTimer = setTimeout(nextSaver, 1000); });
       box.appendChild(v);
-      v.play().catch(() => {});
+      playMedia(v, 'saver');
       if (!v.loop && it.duration > 0) saverTimer = setTimeout(nextSaver, it.duration * 1000);
     } else {
       const img = document.createElement('img');
@@ -711,6 +738,7 @@ import { createCameras } from './cameras.js';
     }
     applyIdentity();
     applyMode();
+    applyAudio();
     await applyCamera();
   }
 
@@ -805,6 +833,7 @@ import { createCameras } from './cameras.js';
       lastY = e.clientY;
     }
     lastUserActivity = P.timeSync.now();
+    if (kind !== 'move') applyAudio(); // ketukan pertama membuka izin audio browser
     showCursor();
     if (saverOn) stopSaver(); // screensaver hilang begitu kursor bergerak atau layar disentuh
     // Di ponsel, hanya ketukan pada kartu informasi yang menjeda tayangan (gulir dan sentuhan biasa tidak).
@@ -945,6 +974,7 @@ import { createCameras } from './cameras.js';
     if (!unlocked || infoOnly) return;
     // Layar dengan filter kategori hanya mengumumkan panggilan untuk kategorinya.
     if (screenCfg && screenCfg.categoryIds.length && !screenCfg.categoryIds.includes(c.categoryId)) return;
+    duck(9000);
     if (settings.sound_enabled !== '0') P.chime();
     if (settings.tts_enabled !== '0') {
       const m = /^([A-Za-z]+)-0*(\d+)$/.exec(c.label || '');
@@ -964,6 +994,7 @@ import { createCameras } from './cameras.js';
     $('unlock').classList.add('hidden');
     try { P.chime(); } catch { /* ignore */ }
     try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch { /* ignore */ }
+    applyAudio();
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
   });
 

@@ -33,6 +33,24 @@ describe('mode layar: antrian atau hanya papan informasi', () => {
     assert.equal((await client(srv.base).get('/api/screen/info')).body.showQueue, true);
   });
 
+  it('suara video: bawaan mati, dapat dinyalakan terpisah untuk konten dan screensaver', async () => {
+    assert.equal((await admin.post('/api/admin/screens', { name: 'Suara', slug: 'suara' })).status, 201);
+    let cfg = (await client(srv.base).get('/api/screen/suara')).body;
+    assert.equal(cfg.videoSound, false);
+    assert.equal(cfg.saverSound, false);
+    const id = (await admin.get('/api/admin/screens')).body.find((s) => s.slug === 'suara').id;
+    await admin.put('/api/admin/screens/' + id, { name: 'Suara', slug: 'suara', videoSound: true });
+    cfg = (await client(srv.base).get('/api/screen/suara')).body;
+    assert.equal(cfg.videoSound, true);
+    assert.equal(cfg.saverSound, false);
+    await admin.put('/api/admin/screens/' + id, { name: 'Suara', slug: 'suara', saverSound: true });
+    cfg = (await client(srv.base).get('/api/screen/suara')).body;
+    assert.equal(cfg.videoSound, false, 'tidak dikirim = mati');
+    assert.equal(cfg.saverSound, true);
+    const row = (await admin.get('/api/admin/screens')).body.find((s) => s.slug === 'suara');
+    assert.equal(row.saverSound, true);
+  });
+
   it('daftar layar untuk admin memuat mode', async () => {
     const list = (await admin.get('/api/admin/screens')).body;
     assert.ok(list.every((s) => typeof s.showQueue === 'boolean' && s.resumeSeconds >= 5));

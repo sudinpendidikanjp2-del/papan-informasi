@@ -628,6 +628,8 @@ import * as bp from './printer-browser.js';
     f.idleMinutes.value = s && s.idleMinutes ? s.idleMinutes : '';
     f.showQueue.checked = s ? !!s.showQueue : true;
     f.resumeSeconds.value = s && s.resumeSecondsRaw ? s.resumeSecondsRaw : '';
+    f.videoSound.checked = !!(s && s.videoSound);
+    f.saverSound.checked = !!(s && s.saverSound);
     f.cameraPos.value = (s && s.cameraPos) || 'br';
     f.cameraSize.value = (s && s.cameraSize) || 'md';
     syncScreenMode();
@@ -663,6 +665,7 @@ import * as bp from './printer-browser.js';
       idleMinutes: f.idleMinutes.value === '' ? null : Number(f.idleMinutes.value),
       categoryIds: checkedIds($('screenCats')),
       showQueue: f.showQueue.checked,
+      videoSound: f.videoSound.checked, saverSound: f.saverSound.checked,
       resumeSeconds: f.resumeSeconds.value === '' ? null : Number(f.resumeSeconds.value),
       cameraPos: f.cameraPos.value, cameraSize: f.cameraSize.value,
     };

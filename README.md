@@ -157,6 +157,10 @@ Riwayat dan hitungan pegawai asal tidak memuat tiket yang dipindahkan. Di lapora
 - Berkas unggahan yang tidak lagi dipakai dihapus otomatis (saat konten dihapus atau diganti, dan penyapuan tiap jam untuk berkas yatim yang berumur lebih dari satu jam).
 - Admin dapat memilih beberapa konten sekaligus untuk diaktifkan, dinonaktifkan, atau dihapus lewat bar aksi massal.
 
+## Suara video
+
+Secara bawaan semua video (konten, YouTube, dan screensaver) hening. Di admin, **Layar → ubah** punya dua sakelar: **Suara video konten** dan **Suara video screensaver**. Video baru berbunyi bila sakelar menyala *dan* browser layar mengizinkan audio: kiosk dijalankan dengan `--autoplay-policy=no-user-gesture-required` (lihat `deploy/kiosk-display.sh`, dipakai bersama `?sound=on`), atau layar sudah diketuk/tombol **Aktifkan** ditekan. Bila browser menolak, video tetap diputar hening agar tayangan tidak macet. Saat ada panggilan nomor, suara video diredam ±9 detik supaya bel dan suara pemanggilan terdengar. Alamat `/` tanpa slug tidak punya pengaturan layar, jadi videonya selalu hening.
+
 ## Tampilan mobile dan tablet
 
 Semua halaman dapat dipakai di ponsel dan tablet; tampilan TV tidak berubah.
